@@ -1,7 +1,7 @@
 ---
 layout: post
 title: "Antigravity CLI reference"
-description: "Everyday Antigravity CLI (agy) usage, session recovery, slash commands, and execution modes."
+description: "Everyday Antigravity CLI (agy) usage, session recovery, slash commands, permissions, skills, and execution modes."
 permalink: /posts/agy-reference/
 date: 2026-12-04 00:00:00 +0800
 updated: 2026-12-04
@@ -51,6 +51,64 @@ Type these inside the interactive `agy` prompt. Type `/` to open the command men
 
 `/resume` scopes history to the current repository; pass an ID prefix (such as `/resume 5875af96`) to jump directly, or use `/clear` (`/new`) to start a fresh thread. Run `/compact` when large diffs or command logs fill up the context window.
 
+The permission command is **`/permissions`**, with a final `s` (not `/permission`).
+
+## Permissions and sandbox
+
+Run `/permissions` inside an interactive session to inspect and edit **Allow**, **Ask**, and **Deny** rule tabs (press `A` to add a new rule). Rules follow the `action(target)` format—such as `command(...)`, `read_file(...)`, `write_file(...)`, `read_url(...)`, or `mcp(...)`—and are evaluated in strict **`Deny > Ask > Allow`** order across all execution modes.
+
+You can also control sandbox isolation and approval behavior when launching `agy` from the terminal:
+
+```bash
+agy --sandbox                      # Isolate shell commands in the OS terminal sandbox
+agy --mode accept-edits            # Auto-approve workspace file edits, ask before commands
+agy --dangerously-skip-permissions # Auto-approve all tool calls (isolated/CI use only)
+```
+
+With `--sandbox` (or `"enableTerminalSandbox": true`), shell commands can access the workspace and temporary directories while sensitive paths (such as `~/.ssh` or `.env`) and outbound network requests are blocked unless approved. `--dangerously-skip-permissions` bypasses both prompts and sandbox boundaries—reserve it for disposable containers or automated CI environments.
+
+To persist rules across sessions, configure `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "enableTerminalSandbox": true,
+  "permissions": {
+    "allow": ["command(git status)", "command(bundle exec jekyll build)"],
+    "ask": ["command(git push *)"],
+    "deny": ["command(rm -rf *)"]
+  }
+}
+```
+
+## Using and triggering skills
+
+Skills are modular workflow instructions (`SKILL.md`) discovered from your repository's `.agents/skills/<name>/SKILL.md` (highest priority), global `~/.gemini/config/skills/<name>/SKILL.md`, and enabled plugins. Type `/skills` to inspect which skills are loaded in the current session.
+
+There are two ways to trigger a skill:
+
+- **Explicit slash command (`/<skill-name>`)**: Every loaded skill registers its frontmatter `name` as a slash command with `/` autocomplete. Skill slash commands also expand in non-interactive print mode (unless `--disable-slash-commands` is passed).
+- **Automatic matching**: To save context tokens, `agy` loads only each skill's `name` and `description` up front (progressive disclosure). When your prompt matches a skill's `description`—or mentions the skill by name—the agent reads the full `SKILL.md` automatically.
+
+```text
+/skills                              # List all loaded skills in the session
+/code-review Check the staged diff   # Force-invoke a skill interactively
+```
+
+From a regular terminal, you can also invoke a skill directly in print mode:
+
+```bash
+agy -p "/code-review Check HEAD~1"   # Run a skill non-interactively
+```
+
+Each skill requires a `SKILL.md` file with `name` and `description` frontmatter (or run `/learn` in a session to capture one from recent work):
+
+```markdown
+---
+name: code-review
+description: Review staged git changes for bugs and style regressions.
+---
+```
+
 ## Execution modes and configuration
 
 Press **`Shift+Tab`** inside the prompt box to cycle execution modes without restarting:
@@ -81,4 +139,4 @@ Persistent CLI settings live in `~/.gemini/antigravity-cli/settings.json` (use `
 
 CLI examples were checked against the installed `agy 1.5.24`. Available commands, modes, and settings can vary by version.
 
-Official Google Antigravity documentation for further reading: [CLI reference](https://antigravity.google/docs/cli/reference) · [CLI best practices](https://antigravity.google/docs/cli/best-practices) · [Getting started](https://antigravity.google/docs/getting-started).
+Official Google Antigravity documentation for further reading: [CLI reference](https://antigravity.google/docs/cli/reference) · [Permissions](https://antigravity.google/docs/permissions) · [Skills](https://antigravity.google/docs/skills) · [Terminal sandbox](https://antigravity.google/docs/sandbox).
