@@ -12,7 +12,7 @@ lang: en
 
 # Posts
 
-Notes and thoughts on research, tools, and everyday life.
+Notes and thoughts on research, tools, and everyday life. For single-paper walkthroughs and derivations (including [SAM](/Ray-Paper-Reading/#/paper/sharpness-aware-minimization-sam) and [Entropy-SGD](/Ray-Paper-Reading/#/paper/entropy-sgd-wide-valleys)), visit [Paper Reading](/Ray-Paper-Reading/).
 
 {% assign sorted_tags = site.tags | sort %}
 {% assign ordered_tags = site.data.post_tags %}

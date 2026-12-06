@@ -9,7 +9,8 @@
 <script>
   document.documentElement.className = document.documentElement.className.replace(/\bno-js\b/g, '') + ' js ';
   try {
-    document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'light');
+    var savedTheme = localStorage.getItem('theme') || localStorage.getItem('ray-theme-mode') || 'light';
+    document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
   } catch (e) {
     document.documentElement.setAttribute('data-theme', 'light');
   }

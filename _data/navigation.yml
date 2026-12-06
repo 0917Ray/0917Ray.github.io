@@ -21,6 +21,9 @@ main:
   - title: "Hobbies"
     url: "/#hobbies"
 
+  - title: "Paper Reading"
+    url: "/Ray-Paper-Reading/"
+
   - title: "Reading Notes"
     url: "/reading-notes/"
 

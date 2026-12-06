@@ -9,7 +9,11 @@
   <div class="reading-notes__heading">
     <p class="reading-notes__intro">A growing collection of my notes on textbooks, courses, and technical materials.</p>
     <div class="reading-notes__heading-actions">
-      <a class="reading-notes__all" href="{{ '/reading-notes/' | relative_url }}" target="_self">View all notes</a>
+      {% if is_preview %}
+        <a class="reading-notes__all" href="{{ '/reading-notes/' | relative_url }}" target="_self">View all notes</a>
+      {% else %}
+        <a class="reading-notes__all" href="{{ '/' | relative_url }}" target="_self">← Homepage</a>
+      {% endif %}
       <a class="reading-notes__github" href="https://github.com/0917Ray/Reading_Notes" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>

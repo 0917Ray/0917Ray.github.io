@@ -8,7 +8,16 @@ rednote_page: true
 ---
 
 <span class="anchor" id="rednote-followers"></span>
-# 📕 Rednote Followers
+<div class="reading-notes__title-row">
+  <h1>📕 Rednote Followers</h1>
+</div>
+<div class="reading-notes__heading">
+  <p class="reading-notes__intro">Interactive follower statistics, daily growth trends, and milestones for my Rednote account.</p>
+  <div class="reading-notes__heading-actions">
+    <a class="reading-notes__all" href="{{ '/' | relative_url }}" target="_self">← Homepage</a>
+    <a class="reading-notes__github" href="{{ site.author.xiaohongshu }}" target="_blank" rel="noopener">Rednote Profile</a>
+  </div>
+</div>
 
 <div id="fans-wrapper">
   <div id="rednote-status" class="rednote-status rednote-status--loading" role="status">Loading Rednote data...</div>

@@ -77,6 +77,7 @@ exclude:
   - _pages/about/honors.md
   - _pages/about/news.md
   - _pages/about/publications.md
+  - _pages/about/paper-reading.md
   - _pages/about/reading-notes.md
   - _pages/about/rednote-followers.md
   - _pages/about/teaching.md
