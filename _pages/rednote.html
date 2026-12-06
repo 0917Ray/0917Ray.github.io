@@ -1,0 +1,138 @@
+---
+layout: null
+permalink: /rednote/
+---
+<!doctype html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ray Rednote Analytics</title>
+  <meta name="description" content="Daily follower statistics, growth velocity, and milestone timeline for my Rednote account.">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ '/images/apple-touch-icon.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ '/images/favicon-32x32.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ '/images/favicon-16x16.png' | relative_url }}">
+
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("theme") || localStorage.getItem("ray-theme-mode");
+      document.documentElement.setAttribute("data-theme", savedTheme === "dark" ? "dark" : "light");
+    } catch (e) {}
+  </script>
+
+  <link rel="stylesheet" href="{{ '/assets/css/rednote-editorial.css' | relative_url }}">
+
+  <link rel="preconnect" href="https://testingcf.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/400.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/500.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/600.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/700.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-400.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-500.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-700.css" media="print" onload="this.media='all'">
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a href="{{ '/rednote/' | relative_url }}" class="brand-mark" id="brand-home">
+        <span class="brand-glyph" aria-hidden="true">R\</span>
+        <span id="brand-title">Ray Rednote</span>
+      </a>
+
+      <nav class="header-controls" aria-label="Navigation, language, and theme">
+        <a href="{{ '/' | relative_url }}" class="plain-toggle" id="home-link">← Homepage</a>
+
+        <div class="text-switch" role="radiogroup" aria-label="Language">
+          <button type="button" class="plain-toggle is-active" data-lang-btn="en">EN</button>
+          <span class="slash-sep" aria-hidden="true">/</span>
+          <button type="button" class="plain-toggle" data-lang-btn="zh">中文</button>
+        </div>
+
+        <button type="button" class="plain-toggle" id="dark-mode-btn">Dark</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-root" class="page-shell">
+    <section class="masthead-intro">
+      <div class="masthead-title-row">
+        <h1 class="thread-title" id="hero-title">Rednote Follower Thread</h1>
+        <a
+          href="{{ site.author.xiaohongshu }}"
+          target="_blank"
+          rel="noopener"
+          class="profile-stat-link"
+          id="profile-stat-link"
+        >
+          <svg class="profile-stat-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1.5" y="2" width="13" height="12" rx="2.2" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M5 5.5H11M5 8.2H11M5 10.9H8.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span id="profile-stat-label">Rednote Profile</span>
+          <span class="slash-sep" aria-hidden="true">·</span>
+          <strong class="profile-stat-num" id="profile-stat-count">2,805</strong>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      <p class="thread-lead" id="hero-lead">
+        Daily follower statistics, growth velocity, and milestone timeline for my Rednote (Xiaohongshu) account.
+      </p>
+    </section>
+
+    <dl class="metrics-ledger" id="metrics-ledger" aria-label="Key follower metrics">
+      <div class="metric-cell is-primary"><dt>Total Followers</dt><dd>2,805</dd></div>
+      <div class="metric-cell"><dt>Yesterday</dt><dd>+4</dd></div>
+      <div class="metric-cell"><dt>7-Day Growth</dt><dd>+5</dd></div>
+      <div class="metric-cell"><dt>30-Day Growth</dt><dd>--</dd></div>
+      <div class="metric-cell"><dt>Peak Day</dt><dd>--</dd></div>
+      <div class="metric-cell"><dt>7-Day Avg Rate</dt><dd>--</dd></div>
+      <div class="metric-cell"><dt>Days Tracked</dt><dd>494</dd></div>
+    </dl>
+
+    <section class="filter-panel" aria-label="Chart controls">
+      <div class="filter-axis-row">
+        <span class="axis-label" id="metric-axis-label">Metric</span>
+        <div class="axis-options" id="metric-options" role="tablist"></div>
+      </div>
+
+      <div class="filter-axis-row">
+        <span class="axis-label" id="period-axis-label">Period</span>
+        <div class="axis-options" id="period-options" role="tablist"></div>
+      </div>
+    </section>
+
+    <div class="results-bar">
+      <span id="rednote-status" role="status">Loading Rednote follower data...</span>
+      <div class="toolbar-actions">
+        <button type="button" class="action-link-btn" id="reset-filters-btn" hidden>Reset</button>
+        <button type="button" class="action-link-btn" id="download-csv" disabled>Download CSV ↓</button>
+      </div>
+    </div>
+
+    <section class="chart-stage" aria-label="Follower growth chart">
+      <div class="chart-canvas-wrap">
+        <canvas id="fansChart"></canvas>
+      </div>
+    </section>
+
+    <section class="milestones-section" id="milestones-section" hidden>
+      <h2 class="section-heading" id="milestones-heading">Milestone Timeline</h2>
+      <ul class="milestones-grid" id="milestones-list"></ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p><span id="footer-note">Ray Rednote Analytics</span> <span class="slash-sep" aria-hidden="true">·</span> <a href="{{ '/' | relative_url }}" id="footer-home-link">FANG Changrui · Homepage</a></p>
+      <p><a href="{{ site.author.xiaohongshu }}" target="_blank" rel="noopener" id="footer-profile-link">Rednote (Xiaohongshu) Profile ↗</a></p>
+    </div>
+  </footer>
+
+  <script>
+    window.REDNOTE_FALLBACK_CSV = "{{ '/backup/rednote-followers-latest.csv' | relative_url }}";
+  </script>
+  <script src="https://testingcf.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+  <script src="{{ '/assets/js/rednote-editorial.js' | relative_url }}"></script>
+</body>
+</html>
