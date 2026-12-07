@@ -27,13 +27,13 @@
 
   /* Core WHU Glaze (#02797C) & Editorial Milestone Crimson */
   --glaze: #02797C;
-  --glaze-deep: #01585B;
+  --glaze-deep: #004E51;
   --glaze-tint: rgba(2, 121, 124, 0.08);
   --glaze-fill: rgba(2, 121, 124, 0.14);
   --glaze-line: rgba(2, 121, 124, 0.32);
 
-  --milestone-color: #C44D58;
-  --milestone-line: rgba(196, 77, 88, 0.36);
+  --milestone-color: #971B49;
+  --milestone-line: rgba(151, 27, 73, 0.36);
   --chart-grid: rgba(96, 120, 122, 0.18);
   --tooltip-bg: rgba(12, 27, 28, 0.92);
 
@@ -57,8 +57,8 @@ html[data-theme="dark"] {
   --glaze-fill: rgba(53, 184, 188, 0.18);
   --glaze-line: rgba(53, 184, 188, 0.38);
 
-  --milestone-color: #E87C86;
-  --milestone-line: rgba(232, 124, 134, 0.42);
+  --milestone-color: #E68AA3;
+  --milestone-line: rgba(230, 138, 163, 0.42);
   --chart-grid: rgba(189, 208, 209, 0.14);
   --tooltip-bg: rgba(18, 30, 32, 0.95);
 }

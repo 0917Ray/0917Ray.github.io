@@ -47,28 +47,37 @@ $type-size-8                : 0.625em;  // ~10px
 
 
 /*
-   Colors
+   Colors (Luojia Indigo-Green x CityU Burgundy Academic System)
    ========================================================================== */
 
-$gray                       : #7a8288;
-$dark-gray                  : mix(#000, $gray, 40%);
-$darker-gray                : mix(#000, $gray, 60%);
-$light-gray                 : mix(#fff, $gray, 50%);
-$lighter-gray               : mix(#fff, $gray, 90%);
+$luojia-teal-deep           : #004E51;
+$luojia-teal                : #02797C;
+$luojia-mist                : #7FB1B1;
+$luojia-wash                : #EEF4F4;
 
-$body-color                 : #fff;
-$background-color           : #fff;
-$code-background-color      : #fafafa;
+$cityu-burgundy             : #971B49;
+$cityu-crimson              : #AC2B5B;
+$cityu-rose-mist            : #CC95A1;
+$cityu-rose-wash            : #F8EEF1;
+
+$gray                       : #506064;
+$dark-gray                  : #172225;
+$darker-gray                : #0F1719;
+$light-gray                 : #B8C8CA;
+$lighter-gray               : #EEF4F4;
+
+$body-color                 : #F8FAFA;
+$background-color           : #F8FAFA;
+$code-background-color      : #EEF4F4;
 $code-background-color-dark : $light-gray;
 $text-color                 : $dark-gray;
-$border-color               : $lighter-gray;
+$border-color               : #D6E1E1;
 
-$primary-color              : #7a8288;
-$success-color              : #62c462;
-$warning-color              : #f89406;
-$danger-color               : #ee5f5b;
-$info-color                 : #224b8d;
-// $info-color                 : #52adc8;
+$primary-color              : $luojia-teal;
+$success-color              : #2A8F7A;
+$warning-color              : #BE8747;
+$danger-color               : $cityu-burgundy;
+$info-color                 : $luojia-teal;
 
 /* brands */
 $behance-color              : #1769FF;
@@ -94,11 +103,11 @@ $xing-color                 : #006567;
 
 
 /* links */
-$link-color                 : $info-color;
-$link-color-hover           : mix(#000, $link-color, 25%);
-$link-color-visited         : mix(#fff, $link-color, 25%);
-$masthead-link-color        : $primary-color;
-$masthead-link-color-hover  : mix(#000, $primary-color, 25%);
+$link-color                 : $luojia-teal;
+$link-color-hover           : $cityu-burgundy;
+$link-color-visited         : $luojia-teal-deep;
+$masthead-link-color        : $dark-gray;
+$masthead-link-color-hover  : $luojia-teal;
 
 
 /*

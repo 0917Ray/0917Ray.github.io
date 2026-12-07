@@ -27,25 +27,32 @@ redirect_from:
 {% include_relative about/rednote-followers.md %}
 <!-- ========================================================================================================================================== -->
 <style>
-/* 只影响正文内容区的超链接 */
+/* 只影响正文内容区的超链接：靛绿主导 (#02797C) + 城大紫红点睛 (#971B49) */
 .page__content p a,
 .page__content li a,
 .post-content p a,
 .post-content li a {
-  color: rgb(125,181,168);
-  background-color: rgba(125,181,168, 0.00);
+  color: #02797C;
+  background-color: rgba(2, 121, 124, 0.00);
   padding: 2px 4px;
   border-radius: 4px;
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.page__content p strong a,
+.page__content li strong a,
+.page__content p b a,
+.page__content li b a {
+  color: #971B49;
 }
 
 .page__content p a:hover,
 .page__content li a:hover,
 .post-content p a:hover,
 .post-content li a:hover {
-  color: rgb(105,161,148);
-  background-color: rgba(125,181,168, 0.12);
+  color: #971B49;
+  background-color: rgba(151, 27, 73, 0.09);
 }
 </style>
 <!-- ========================================================================================================================================== -->
