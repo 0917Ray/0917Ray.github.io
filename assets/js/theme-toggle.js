@@ -27,4 +27,28 @@
   });
 
   setTheme(root.getAttribute('data-theme') || 'light');
+
+  /* Auto-close overflow navigation menu on link click, outside click, or Escape */
+  var navToggle = document.querySelector('#site-nav .greedy-nav__toggle');
+  var hiddenLinks = document.querySelector('#site-nav .hidden-links');
+  if (navToggle && hiddenLinks) {
+    hiddenLinks.addEventListener('click', function (e) {
+      if (e.target && e.target.closest('a')) {
+        hiddenLinks.classList.add('hidden');
+        navToggle.classList.remove('close');
+      }
+    });
+    document.addEventListener('click', function (e) {
+      if (!hiddenLinks.classList.contains('hidden') && !e.target.closest('#site-nav')) {
+        hiddenLinks.classList.add('hidden');
+        navToggle.classList.remove('close');
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !hiddenLinks.classList.contains('hidden')) {
+        hiddenLinks.classList.add('hidden');
+        navToggle.classList.remove('close');
+      }
+    });
+  }
 })();

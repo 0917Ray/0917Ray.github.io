@@ -174,12 +174,15 @@
 
 .greedy-nav {
   position: relative;
-  min-width: 250px;
-  background: $background-color;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: transparent;
 
   a {
     display: block;
-    margin: 0 1rem;
+    margin: 0 0.72rem;
     padding: 0.5rem 0;
     color: $masthead-link-color;
     text-decoration: none;
@@ -189,20 +192,63 @@
     }
   }
 
-  > button {
-    position: absolute;
-    height: 100%;
-    right: 0;
-    padding: 0 0.5rem;
-    border: 0;
+  > button.greedy-nav__toggle {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    flex: 0 0 auto;
+    margin-left: auto;
+    height: 2rem;
+    padding: 0 0.72rem;
+    border: 1px solid $border-color;
+    border-radius: 999px;
     outline: none;
-    background-color: $primary-color;
-    color: #fff;
+    background-color: transparent;
+    color: $masthead-link-color;
+    font-family: $sans-serif;
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
     cursor: pointer;
+    transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+
+    &:hover,
+    &.close {
+      color: $luojia-teal-deep;
+      border-color: rgba($luojia-teal, 0.45);
+      background-color: $luojia-wash;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $luojia-teal;
+      outline-offset: 2px;
+    }
+
+    &.hidden {
+      display: none;
+    }
+  }
+
+  &__toggle-chevron {
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.2s ease;
+  }
+
+  > button.greedy-nav__toggle.close .greedy-nav__toggle-chevron {
+    transform: rotate(180deg);
   }
 
   .visible-links {
     display: table;
+    flex: 0 0 auto;
 
     li {
       display: table-cell;
@@ -231,39 +277,43 @@
         position: absolute;
         left: 0;
         bottom: 0;
-        height: 3px;
+        height: 2.5px;
         background: $luojia-teal;
         width: 100%;
-        -webkit-transition: $global-transition;
-        transition: $global-transition;
+        -webkit-transition: transform 0.2s ease;
+        transition: transform 0.2s ease;
         -webkit-transform: scaleX(0);
             -ms-transform: scaleX(0);
-                transform: scaleX(0); /* hide*/
+                transform: scaleX(0);
       }
 
       &:hover:before {
         -webkit-transform: scaleX(1);
             -ms-transform: scaleX(1);
-                transform: scaleX(1); /* reveal*/
+                transform: scaleX(1);
       }
     }
   }
 
   .hidden-links {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 0.5rem);
     right: 0;
-    margin-top: 15px;
-    padding: 5px;
+    min-width: 11.5rem;
+    margin-top: 0;
+    padding: 0.35rem;
     border: 1px solid $border-color;
-    border-radius: $border-radius;
+    border-radius: 10px;
     background: $background-color;
-    box-shadow: 0 6px 20px rgba(#172225, 0.12);
+    box-shadow: 0 12px 30px rgba(#172225, 0.11);
+    z-index: 30;
 
     a {
       margin: 0;
-      padding: 10px 20px;
-      font-size: $type-size-5;
+      padding: 0.48rem 0.82rem;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      transition: color 0.16s ease, background-color 0.16s ease;
 
       &:hover {
         color: $masthead-link-color-hover;
@@ -271,39 +321,13 @@
       }
     }
 
-    &:before {
-      content: "";
-      position: absolute;
-      top: -11px;
-      right: 10px;
-      width: 0;
-      border-style: solid;
-      border-width: 0 10px 10px;
-      border-color: $border-color transparent;
-      display: block;
-      z-index: 0;
-    }
-
-    &:after {
-      content: "";
-      position: absolute;
-      top: -10px;
-      right: 10px;
-      width: 0;
-      border-style: solid;
-      border-width: 0 10px 10px;
-      border-color: $background-color transparent;
-      display: block;
-      z-index: 1;
-    }
-
     li {
       display: block;
-      border-bottom: 1px solid $border-color;
+      border-bottom: 0;
+    }
 
-      &:last-child {
-        border-bottom: none;
-      }
+    &.hidden {
+      display: none;
     }
   }
 }
