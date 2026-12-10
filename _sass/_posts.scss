@@ -35,7 +35,7 @@
     font-size: .85rem;
 
     a { padding: .3rem 0; border-bottom: 3px solid transparent; }
-    a[aria-current="page"] { border-bottom-color: $cityu-burgundy; }
+    a[aria-current="page"] { border-bottom-color: $luojia-teal; }
   }
   .post-entry-languages { font-size: .85rem; }
   .post-updated { margin-top: 2rem; }
@@ -90,8 +90,8 @@
     font: inherit;
     font-size: .85rem;
 
-    &:hover { color: $cityu-burgundy; }
-    &.is-active { border-bottom-color: $cityu-burgundy; color: $luojia-teal-deep; font-weight: 600; }
+    &:hover { color: $luojia-teal; }
+    &.is-active { border-bottom-color: $luojia-teal; color: $luojia-teal-deep; font-weight: 600; }
     &:focus-visible { outline: 2px solid $luojia-teal; outline-offset: 3px; }
   }
   .highlighter-rouge .highlight { font-size: .85rem; }
@@ -126,9 +126,10 @@ html[data-theme="dark"] .page--posts {
   }
 
   .post-meta { color: #98ACAD; }
+  .post-languages a[aria-current="page"] { border-bottom-color: #7FB1B1; }
   .post-filter { color: #98ACAD; }
-  .post-filter:hover { color: #E68AA3; }
-  .post-filter.is-active { color: #7FB1B1; border-bottom-color: #E68AA3; }
+  .post-filter:hover { color: #7FB1B1; }
+  .post-filter.is-active { color: #7FB1B1; border-bottom-color: #7FB1B1; }
   thead { background: rgba(127, 177, 177, .12); }
   td { border-color: #25383D; }
   div.highlighter-rouge {

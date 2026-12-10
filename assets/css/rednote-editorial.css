@@ -1,6 +1,6 @@
 /* ==========================================================================
    Ray Rednote · Pure Editorial Analytics Sheet (Twin of Ray Paper Reading)
-   Palette: 素白冷瓷 (#FCFDFD) + 武大琉璃青 (#02797C)
+   Palette: 纯白 (#FFFFFF) + 武大琉璃青 (#02797C)
    Typography: Sora (English & Digits) + Noto Sans SC (Chinese)
    Body scale: Strictly 3 sizes (--text-heading, --text-body, --text-sm)
    ========================================================================== */
@@ -14,8 +14,8 @@
   --text-body: 1rem;         /* 16px */
   --text-sm: 0.875rem;       /* 14px */
 
-  /* Palette: 素白冷瓷 + 武大琉璃青 (#02797C) */
-  --bg-page: #FCFDFD;
+  /* Palette: 纯白 + 武大琉璃青 (#02797C) */
+  --bg-page: #FFFFFF;
   --bg-subtle: #F4F9F9;
   --border-hairline: #E3EDED;
   --border-rule: #C6DADA;
