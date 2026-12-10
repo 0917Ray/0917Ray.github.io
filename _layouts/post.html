@@ -1,27 +1,186 @@
 ---
-layout: default
-author_profile: false
-posts_page: true
+layout: null
 ---
-
 {% assign is_chinese = false %}
 {% if page.lang == 'zh-CN' %}{% assign is_chinese = true %}{% endif %}
-<p><a href="{{ '/posts/' | relative_url }}">{% if is_chinese %}返回 Posts{% else %}Back to Posts{% endif %}</a></p>
-{% assign translation_sources = site.posts %}
-{% assign translations = translation_sources | where: "translation_key", page.translation_key | sort: "lang" %}
-{% if page.translation_key and translations.size > 1 %}
-<nav class="post-languages" aria-label="{% if is_chinese %}文章语言{% else %}Article language{% endif %}">
-  {% for translation in translations %}
-    <a href="{{ translation.url | relative_url }}" lang="{{ translation.lang }}" hreflang="{{ translation.lang }}"{% if translation.lang == page.lang %} aria-current="page"{% endif %}>{% if translation.lang == 'zh-CN' %}中文{% else %}English{% endif %}</a>
-  {% endfor %}
-</nav>
-{% endif %}
-
-<h1>{{ page.title | escape }}</h1>
-
-
-
-{{ content }}
-
 {% assign last_updated = page.updated | default: page.date %}
-<p class="post-meta post-updated">{% if is_chinese %}发布于：{% else %}Published: {% endif %}<time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%Y-%m-%d" }}</time> · {% if is_chinese %}最后更新：{% else %}Last updated: {% endif %}<time datetime="{{ last_updated | date: '%Y-%m-%d' }}">{{ last_updated | date: "%Y-%m-%d" }}</time>{% for tag in page.tags %} · {{ tag | escape }}{% endfor %}</p>
+{% assign en_translation = nil %}
+{% assign zh_translation = nil %}
+{% if page.translation_key %}
+  {% assign translations = site.posts | where: "translation_key", page.translation_key %}
+  {% for tr in translations %}
+    {% if tr.lang == 'zh-CN' %}
+      {% assign zh_translation = tr %}
+    {% else %}
+      {% assign en_translation = tr %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
+{% assign same_lang_posts = site.posts | where: "lang", page.lang %}
+{% assign prev_post = nil %}
+{% assign next_post = nil %}
+{% for item in same_lang_posts %}
+  {% if item.url == page.url %}
+    {% assign next_index = forloop.index0 | minus: 1 %}
+    {% assign prev_index = forloop.index0 | plus: 1 %}
+    {% if next_index >= 0 %}
+      {% assign next_post = same_lang_posts[next_index] %}
+    {% endif %}
+    {% if prev_index < same_lang_posts.size %}
+      {% assign prev_post = same_lang_posts[prev_index] %}
+    {% endif %}
+    {% break %}
+  {% endif %}
+{% endfor %}
+<!doctype html>
+<html lang="{{ page.lang | default: 'en' | escape }}" data-lang="{% if is_chinese %}zh{% else %}en{% endif %}" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include seo.html %}
+
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ '/images/apple-touch-icon.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ '/images/favicon-32x32.png' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ '/images/favicon-16x16.png' | relative_url }}">
+
+  {% if page.translation_key and translations.size > 1 %}
+    {% for tr in translations %}
+  <link rel="alternate" hreflang="{{ tr.lang }}" href="{{ tr.url | absolute_url }}">
+    {% endfor %}
+  {% endif %}
+
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("theme") || localStorage.getItem("ray-theme-mode");
+      document.documentElement.setAttribute("data-theme", savedTheme === "dark" ? "dark" : "light");
+    } catch (e) {}
+  </script>
+
+  <link rel="stylesheet" href="{{ '/assets/css/posts-editorial.css' | relative_url }}">
+
+  <link rel="preconnect" href="https://testingcf.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/400.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/500.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/600.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/sora@5/700.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-400.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-500.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://testingcf.jsdelivr.net/npm/@fontsource/noto-sans-sc@5/chinese-simplified-700.css" media="print" onload="this.media='all'">
+
+  {% if page.mathjax %}
+  <script type="text/x-mathjax-config"> MathJax.Hub.Config({ TeX: { equationNumbers: { autoNumber: "all" } } }); </script>
+  <script type="text/x-mathjax-config">
+    MathJax.Hub.Config({
+      tex2jax: {
+        inlineMath: [ ['$','$'], ["\\(","\\)"] ],
+        processEscapes: true
+      }
+    });
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.9/MathJax.js?config=TeX-MML-AM_CHTML" async></script>
+  {% endif %}
+</head>
+<body data-posts-view="article" data-article-lang="{% if is_chinese %}zh{% else %}en{% endif %}">
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a href="{{ '/posts/' | relative_url }}" class="brand-mark" id="brand-home">
+        <span class="brand-glyph" aria-hidden="true">R\</span>
+        <span>{% if is_chinese %}Ray 专栏与速查{% else %}Ray Posts{% endif %}</span>
+      </a>
+
+      <nav class="header-controls" aria-label="{% if is_chinese %}导航、语言与主题{% else %}Navigation, language, and theme{% endif %}">
+        <a href="{{ '/posts/' | relative_url }}" class="plain-toggle">{% if is_chinese %}← 全部文章{% else %}← All Posts{% endif %}</a>
+        <a href="{{ '/' | relative_url }}" class="plain-toggle header-home-secondary">{% if is_chinese %}个人主页{% else %}Homepage{% endif %}</a>
+
+        {% if en_translation or zh_translation %}
+        <div class="text-switch" aria-label="{% if is_chinese %}文章语言{% else %}Article language{% endif %}">
+          {% if en_translation %}
+            <a href="{{ en_translation.url | relative_url }}" lang="en" hreflang="en" data-set-site-lang="en" class="plain-toggle{% unless is_chinese %} is-active{% endunless %}"{% unless is_chinese %} aria-current="page"{% endunless %}>EN</a>
+          {% endif %}
+          {% if en_translation and zh_translation %}
+            <span class="slash-sep" aria-hidden="true">/</span>
+          {% endif %}
+          {% if zh_translation %}
+            <a href="{{ zh_translation.url | relative_url }}" lang="zh-CN" hreflang="zh-CN" data-set-site-lang="zh" class="plain-toggle{% if is_chinese %} is-active{% endif %}"{% if is_chinese %} aria-current="page"{% endif %}>中文</a>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <button type="button" class="plain-toggle" id="dark-mode-btn">{% if is_chinese %}夜读{% else %}Dark{% endif %}</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page-shell page-shell--article">
+    <article class="article-sheet" itemscope itemtype="http://schema.org/TechArticle">
+      <header class="masthead-intro article-intro">
+        <div class="masthead-title-row">
+          <h1 class="thread-title" itemprop="headline">{{ page.title | escape }}</h1>
+          {% if is_chinese and en_translation %}
+            <a href="{{ en_translation.url | relative_url }}" lang="en" hreflang="en" data-set-site-lang="en" class="repo-star-link">Read in English →</a>
+          {% elsif is_chinese == false and zh_translation %}
+            <a href="{{ zh_translation.url | relative_url }}" lang="zh-CN" hreflang="zh-CN" data-set-site-lang="zh" class="repo-star-link">阅读中文版 →</a>
+          {% endif %}
+        </div>
+
+        {% if page.description %}
+          <p class="thread-lead" itemprop="description">{{ page.description | escape }}</p>
+        {% endif %}
+
+        <div class="article-meta-bar">
+          <span>{% if is_chinese %}发布于 · {% else %}Published · {% endif %}<time datetime="{{ page.date | date_to_xmlschema }}" itemprop="datePublished">{{ page.date | date: "%Y-%m-%d" }}</time></span>
+          <span class="slash-sep" aria-hidden="true">·</span>
+          <span>{% if is_chinese %}更新 · {% else %}Updated · {% endif %}<time datetime="{{ last_updated | date: '%Y-%m-%d' }}" itemprop="dateModified">{{ last_updated | date: "%Y-%m-%d" }}</time></span>
+          {% if page.tags and page.tags.size > 0 %}
+            <span class="slash-sep" aria-hidden="true">·</span>
+            <span class="article-tags">
+              {% for tag in page.tags %}
+                <a class="article-tag-link" href="{{ '/posts/' | relative_url }}?tag={{ tag | uri_escape }}">#{{ tag | escape }}</a>
+              {% endfor %}
+            </span>
+          {% endif %}
+        </div>
+      </header>
+
+      <div class="article-grid">
+        <aside class="article-spine" id="article-spine" aria-label="{% if is_chinese %}本页目录{% else %}On this page{% endif %}">
+          <div class="article-spine-sticky">
+            <span class="spine-toc-heading" id="spine-toc-heading">{% if is_chinese %}本页目录{% else %}On this page{% endif %}</span>
+            <nav class="spine-toc-nav" id="spine-toc-nav"></nav>
+          </div>
+        </aside>
+
+        <div class="article-prose" id="article-prose" itemprop="articleBody">
+          {{ content }}
+        </div>
+      </div>
+
+      {% if prev_post or next_post %}
+      <nav class="article-adjacent" aria-label="{% if is_chinese %}相邻文章{% else %}Adjacent posts{% endif %}">
+        <div class="adjacent-slot">
+          {% if prev_post %}
+            <span class="adjacent-label">{% if is_chinese %}上一篇{% else %}Previous{% endif %}</span>
+            <a class="adjacent-link" href="{{ prev_post.url | relative_url }}">← {{ prev_post.title | escape }}</a>
+          {% endif %}
+        </div>
+        <div class="adjacent-slot adjacent-slot--next">
+          {% if next_post %}
+            <span class="adjacent-label">{% if is_chinese %}下一篇{% else %}Next{% endif %}</span>
+            <a class="adjacent-link" href="{{ next_post.url | relative_url }}">{{ next_post.title | escape }} →</a>
+          {% endif %}
+        </div>
+      </nav>
+      {% endif %}
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p><span>{% if is_chinese %}Ray 专栏与速查{% else %}Ray Posts{% endif %}</span> <span class="slash-sep" aria-hidden="true">·</span> <a href="{{ '/' | relative_url }}">{% if is_chinese %}方昌瑞 · 个人主页{% else %}FANG Changrui · Homepage{% endif %}</a></p>
+      <p><a href="{{ '/posts/' | relative_url }}">{% if is_chinese %}返回全部文章 →{% else %}All Posts →{% endif %}</a></p>
+    </div>
+  </footer>
+
+  <script src="{{ '/assets/js/posts-editorial.js' | relative_url }}"></script>
+</body>
+</html>
