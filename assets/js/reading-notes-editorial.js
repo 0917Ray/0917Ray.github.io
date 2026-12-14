@@ -117,9 +117,9 @@
 
   const state = {
     lang: "en",
-    activeTopic: "all",
-    activeFormat: "all",
-    activeStatus: "all",
+    activeTopics: new Set(),
+    activeFormats: new Set(),
+    activeStatuses: new Set(),
     sortBy: "updatedDesc",
     query: "",
     syncState: "idle"
@@ -191,11 +191,23 @@
     return found ? found[state.lang] : id;
   }
 
+  function toggleMultiSelect(selectedSet, clickedId) {
+    if (!clickedId || clickedId === "all") {
+      selectedSet.clear();
+      return;
+    }
+    if (selectedSet.has(clickedId)) {
+      selectedSet.delete(clickedId);
+    } else {
+      selectedSet.add(clickedId);
+    }
+  }
+
   function hasAnyActiveFilter() {
     return (
-      state.activeTopic !== "all" ||
-      state.activeFormat !== "all" ||
-      state.activeStatus !== "all" ||
+      state.activeTopics.size > 0 ||
+      state.activeFormats.size > 0 ||
+      state.activeStatuses.size > 0 ||
       state.query.trim() !== ""
     );
   }
@@ -309,27 +321,27 @@
     });
   }
 
-  function bindAxisRow(containerEl, items, activeValue, attrName, onSelect) {
+  function bindAxisRow(containerEl, items, selectedSet, attrName, onToggle) {
     containerEl.innerHTML = items
-      .map(
-        (item) => `
+      .map((item) => {
+        const isSelected = item.id === "all" ? selectedSet.size === 0 : selectedSet.has(item.id);
+        return `
         <button
           type="button"
           role="tab"
           class="axis-tab"
           ${attrName}="${escapeHtml(item.id)}"
-          aria-selected="${activeValue === item.id ? "true" : "false"}"
+          aria-selected="${isSelected ? "true" : "false"}"
         >
           ${escapeHtml(item.label)}<span class="axis-count">(${item.count})</span>
         </button>
-      `
-      )
+      `;
+      })
       .join("");
 
     containerEl.querySelectorAll("[" + attrName + "]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const clicked = btn.getAttribute(attrName);
-        onSelect(activeValue === clicked && clicked !== "all" ? "all" : clicked);
+        onToggle(btn.getAttribute(attrName));
       });
     });
   }
@@ -348,8 +360,8 @@
         count: notes.filter((n) => n.topics.includes(tp.id)).length
       }))
     ];
-    bindAxisRow(topicFiltersEl, topicItems, state.activeTopic, "data-topic", (val) => {
-      state.activeTopic = val;
+    bindAxisRow(topicFiltersEl, topicItems, state.activeTopics, "data-topic", (clicked) => {
+      toggleMultiSelect(state.activeTopics, clicked);
       renderFilterAxes();
       renderNotesList();
     });
@@ -363,8 +375,8 @@
         count: notes.filter((n) => n.format === f.id).length
       }))
     ];
-    bindAxisRow(formatFiltersEl, formatItems, state.activeFormat, "data-format", (val) => {
-      state.activeFormat = val;
+    bindAxisRow(formatFiltersEl, formatItems, state.activeFormats, "data-format", (clicked) => {
+      toggleMultiSelect(state.activeFormats, clicked);
       renderFilterAxes();
       renderNotesList();
     });
@@ -378,8 +390,8 @@
         count: notes.filter((n) => n.status === s.id).length
       }))
     ];
-    bindAxisRow(statusFiltersEl, statusItems, state.activeStatus, "data-status", (val) => {
-      state.activeStatus = val;
+    bindAxisRow(statusFiltersEl, statusItems, state.activeStatuses, "data-status", (clicked) => {
+      toggleMultiSelect(state.activeStatuses, clicked);
       renderFilterAxes();
       renderNotesList();
     });
@@ -388,13 +400,16 @@
   }
 
   function matchesNote(note, q) {
-    if (state.activeTopic !== "all" && !note.topics.includes(state.activeTopic)) {
+    if (
+      state.activeTopics.size > 0 &&
+      !note.topics.some((tp) => state.activeTopics.has(tp))
+    ) {
       return false;
     }
-    if (state.activeFormat !== "all" && note.format !== state.activeFormat) {
+    if (state.activeFormats.size > 0 && !state.activeFormats.has(note.format)) {
       return false;
     }
-    if (state.activeStatus !== "all" && note.status !== state.activeStatus) {
+    if (state.activeStatuses.size > 0 && !state.activeStatuses.has(note.status)) {
       return false;
     }
     if (!q) return true;
@@ -464,7 +479,7 @@
 
         const topicButtonsHtml = note.topics
           .map((topicId) => {
-            const isAct = state.activeTopic === topicId ? " is-active" : "";
+            const isAct = state.activeTopics.has(topicId) ? " is-active" : "";
             return `<button type="button" class="inline-filter-trigger${isAct}" data-inline-topic="${escapeHtml(topicId)}">#${escapeHtml(getTopicLabel(topicId))}</button>`;
           })
           .join("");
@@ -523,8 +538,7 @@
 
     threadsContainer.querySelectorAll("[data-inline-topic]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-inline-topic");
-        state.activeTopic = state.activeTopic === id ? "all" : id;
+        toggleMultiSelect(state.activeTopics, btn.getAttribute("data-inline-topic"));
         renderFilterAxes();
         renderNotesList();
       });
@@ -532,8 +546,7 @@
 
     threadsContainer.querySelectorAll("[data-inline-format]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-inline-format");
-        state.activeFormat = state.activeFormat === id ? "all" : id;
+        toggleMultiSelect(state.activeFormats, btn.getAttribute("data-inline-format"));
         renderFilterAxes();
         renderNotesList();
       });
@@ -541,8 +554,7 @@
 
     threadsContainer.querySelectorAll("[data-inline-status]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-inline-status");
-        state.activeStatus = state.activeStatus === id ? "all" : id;
+        toggleMultiSelect(state.activeStatuses, btn.getAttribute("data-inline-status"));
         renderFilterAxes();
         renderNotesList();
       });
@@ -687,9 +699,9 @@
   });
 
   resetBtn.addEventListener("click", () => {
-    state.activeTopic = "all";
-    state.activeFormat = "all";
-    state.activeStatus = "all";
+    state.activeTopics.clear();
+    state.activeFormats.clear();
+    state.activeStatuses.clear();
     state.query = "";
     searchInput.value = "";
     renderFilterAxes();

@@ -44,7 +44,15 @@
       emptyState: "No posts match the active topic, language, and keyword filters.",
       footerNote: "Ray Posts",
       copyLabel: "Copy",
-      copiedLabel: "Copied"
+      copiedLabel: "Copied",
+      copyBibLabel: "Copy BibTeX",
+      copiedBibLabel: "Copied BibTeX",
+      showBibLabel: "View BibTeX",
+      hideBibLabel: "Hide BibTeX",
+      showingPapersCount: function (s, t) {
+        return s + " / " + t + (t === 1 ? " paper" : " papers");
+      },
+      activeFilterPrefix: "Filtered by · "
     },
     zh: {
       pageTitle: "Ray 专栏与速查",
@@ -83,11 +91,50 @@
       emptyState: "没有同时满足当前筛选条件的文章。",
       footerNote: "Ray 专栏与速查",
       copyLabel: "复制",
-      copiedLabel: "已复制"
+      copiedLabel: "已复制",
+      copyBibLabel: "复制 BibTeX",
+      copiedBibLabel: "已复制 BibTeX",
+      showBibLabel: "查看 BibTeX",
+      hideBibLabel: "收起 BibTeX",
+      showingPapersCount: function (s, t) {
+        return "共展示 " + s + " / " + t + " 篇论文";
+      },
+      activeFilterPrefix: "当前筛选 · "
     }
   };
 
+  const PAPER_TOPIC_LABELS = {
+    "Entropy Minimization": { en: "Entropy Minimization", zh: "熵最小化" },
+    "Online Stream": { en: "Online Stream", zh: "在线流式适应" },
+    "Single-Sample": { en: "Single-Sample", zh: "单样本适应" },
+    "Stability & Anti-Forgetting": { en: "Stability & Anti-Forgetting", zh: "稳定性与抗遗忘" },
+    "VLM & Prompt": { en: "VLM & Prompt", zh: "视觉语言与提示微调" },
+    "Energy & Generative": { en: "Energy & Generative", zh: "能量与生成式适应" }
+  };
+
+  const PAPER_TOPIC_ORDER = [
+    "Entropy Minimization",
+    "Online Stream",
+    "Single-Sample",
+    "Stability & Anti-Forgetting",
+    "VLM & Prompt",
+    "Energy & Generative"
+  ];
+
+  const PAPER_VENUE_ORDER = [
+    "ICLR",
+    "ICML",
+    "NeurIPS",
+    "CVPR",
+    "ICCV",
+    "ECCV",
+    "AAAI",
+    "TPAMI",
+    "JMLR"
+  ];
+
   const TAG_LABELS = {
+    TTA: { en: "TTA", zh: "测试时自适应" },
     Optimization: { en: "Optimization", zh: "优化方法" },
     Landscape: { en: "Landscape", zh: "损失地形" },
     Sharpness: { en: "Sharpness", zh: "平坦度" },
@@ -108,6 +155,46 @@
 
   function currentTheme() {
     return htmlEl.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  }
+
+  function toggleMultiSelect(selectedSet, clickedId) {
+    if (!clickedId || clickedId === "all") {
+      selectedSet.clear();
+      return;
+    }
+    if (selectedSet.has(clickedId)) {
+      selectedSet.delete(clickedId);
+    } else {
+      selectedSet.add(clickedId);
+    }
+  }
+
+  function bindMultiAxisRow(containerEl, axisItems, selectedSet, attrName, onToggle) {
+    if (!containerEl) return;
+    containerEl.innerHTML = axisItems
+      .map(function (item) {
+        const isSelected = item.id === "all" ? selectedSet.size === 0 : selectedSet.has(item.id);
+        return (
+          '<button type="button" role="tab" class="axis-tab" ' +
+          attrName +
+          '="' +
+          escapeHtml(item.id) +
+          '" aria-selected="' +
+          (isSelected ? "true" : "false") +
+          '">' +
+          escapeHtml(item.label) +
+          '<span class="axis-count">(' +
+          item.count +
+          ")</span></button>"
+        );
+      })
+      .join("");
+
+    containerEl.querySelectorAll("[" + attrName + "]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        onToggle(btn.getAttribute(attrName));
+      });
+    });
   }
 
   function applyTheme(nextTheme) {
@@ -162,55 +249,75 @@
       });
     });
 
-    /* Build Sticky Left-Spine TOC from H2 headings */
+    /* Build Sticky Left-Spine TOC from visible H2 headings */
     const proseEl = document.getElementById("article-prose");
     const tocNavEl = document.getElementById("spine-toc-nav");
     const gridEl = document.querySelector(".article-grid");
+    const paperFilterPanelEl = document.getElementById("paper-filter-panel");
+
+    let activeTocHeadings = [];
+    let activeTocLinks = [];
+
+    function syncActiveArticleSection() {
+      if (!activeTocHeadings.length || !activeTocLinks.length) return;
+      let activeId = activeTocHeadings[0].id;
+      const threshold = 115;
+      for (let i = 0; i < activeTocHeadings.length; i += 1) {
+        if (activeTocHeadings[i].getBoundingClientRect().top <= threshold) {
+          activeId = activeTocHeadings[i].id;
+        }
+      }
+      activeTocLinks.forEach(function (a) {
+        a.classList.toggle("is-active", a.getAttribute("data-toc-target") === activeId);
+      });
+    }
+
+    function rebuildArticleToc() {
+      if (!proseEl || !tocNavEl || !gridEl) return;
+      const allHeadings = Array.prototype.slice.call(proseEl.querySelectorAll("h2"));
+      allHeadings.forEach(function (h, idx) {
+        if (!h.id) {
+          h.id = "section-" + (idx + 1);
+        }
+      });
+
+      const visibleHeadings = allHeadings.filter(function (h) {
+        return !h.closest("[hidden]");
+      });
+
+      if (!paperFilterPanelEl && visibleHeadings.length < 2) {
+        gridEl.classList.add("is-single-col");
+        activeTocHeadings = [];
+        activeTocLinks = [];
+        tocNavEl.innerHTML = "";
+        return;
+      }
+
+      gridEl.classList.remove("is-single-col");
+      activeTocHeadings = visibleHeadings;
+      tocNavEl.innerHTML = visibleHeadings
+        .map(function (h, idx) {
+          return (
+            '<a class="spine-toc-link' +
+            (idx === 0 ? " is-active" : "") +
+            '" href="#' +
+            escapeHtml(h.id) +
+            '" data-toc-target="' +
+            escapeHtml(h.id) +
+            '">' +
+            escapeHtml(h.getAttribute("data-toc-label") || h.textContent.trim()) +
+            "</a>"
+          );
+        })
+        .join("");
+
+      activeTocLinks = Array.prototype.slice.call(tocNavEl.querySelectorAll(".spine-toc-link"));
+      syncActiveArticleSection();
+    }
 
     if (proseEl && tocNavEl && gridEl) {
-      const headings = Array.prototype.slice.call(proseEl.querySelectorAll("h2"));
-      if (headings.length < 2) {
-        gridEl.classList.add("is-single-col");
-      } else {
-        headings.forEach(function (h, idx) {
-          if (!h.id) {
-            h.id = "section-" + (idx + 1);
-          }
-        });
-
-        tocNavEl.innerHTML = headings
-          .map(function (h, idx) {
-            return (
-              '<a class="spine-toc-link' +
-              (idx === 0 ? " is-active" : "") +
-              '" href="#' +
-              escapeHtml(h.id) +
-              '" data-toc-target="' +
-              escapeHtml(h.id) +
-              '">' +
-              escapeHtml(h.textContent.trim()) +
-              "</a>"
-            );
-          })
-          .join("");
-
-        const tocLinks = Array.prototype.slice.call(tocNavEl.querySelectorAll(".spine-toc-link"));
-        function syncActiveSection() {
-          let activeId = headings[0].id;
-          const threshold = 115;
-          for (let i = 0; i < headings.length; i += 1) {
-            if (headings[i].getBoundingClientRect().top <= threshold) {
-              activeId = headings[i].id;
-            }
-          }
-          tocLinks.forEach(function (a) {
-            a.classList.toggle("is-active", a.getAttribute("data-toc-target") === activeId);
-          });
-        }
-
-        window.addEventListener("scroll", syncActiveSection, { passive: true });
-        syncActiveSection();
-      }
+      rebuildArticleToc();
+      window.addEventListener("scroll", syncActiveArticleSection, { passive: true });
     }
 
     /* Inject Copy buttons on fenced code blocks */
@@ -234,6 +341,448 @@
         });
         block.appendChild(btn);
       });
+    }
+
+    /* Helper: Reliable clipboard write with fallback */
+    function writeClipboardText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text);
+      }
+      return new Promise(function (resolve, reject) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          if (ok) resolve();
+          else reject(new Error("execCommand copy failed"));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    /* Wire up One-Click Copy BibTeX & Toggle BibTeX controls */
+    if (proseEl) {
+      proseEl.querySelectorAll("[data-copy-bib]").forEach(function (btn) {
+        const targetId = btn.getAttribute("data-copy-bib");
+        const codeEl = targetId ? document.getElementById(targetId) : null;
+        if (!codeEl) return;
+        const labelSpan = btn.querySelector(".bib-copy-label");
+        const defaultText = labelSpan ? labelSpan.textContent : dict.copyBibLabel;
+
+        btn.addEventListener("click", function () {
+          const rawBib = codeEl.textContent.trim();
+          writeClipboardText(rawBib).then(function () {
+            if (labelSpan) {
+              labelSpan.textContent = dict.copiedBibLabel;
+            } else {
+              btn.textContent = dict.copiedBibLabel;
+            }
+            btn.classList.add("is-copied");
+            clearTimeout(btn._copyTimer);
+            btn._copyTimer = setTimeout(function () {
+              if (labelSpan) {
+                labelSpan.textContent = defaultText;
+              } else {
+                btn.textContent = defaultText;
+              }
+              btn.classList.remove("is-copied");
+            }, 1800);
+          });
+        });
+      });
+
+      proseEl.querySelectorAll("[data-toggle-bib]").forEach(function (btn) {
+        const panelId = btn.getAttribute("data-toggle-bib");
+        const panelEl = panelId ? document.getElementById(panelId) : null;
+        if (!panelEl) return;
+
+        btn.addEventListener("click", function () {
+          const willOpen = panelEl.hidden;
+          panelEl.hidden = !willOpen;
+          btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          btn.textContent = willOpen ? dict.hideBibLabel : dict.showBibLabel;
+        });
+      });
+    }
+
+    /* Wire up 3-Axis Paper Collection Filter (Year × Venue × Topic) + Search + Sort */
+    if (proseEl && paperFilterPanelEl) {
+      const yearFiltersEl = document.getElementById("paper-year-filters");
+      const venueFiltersEl = document.getElementById("paper-venue-filters");
+      const topicFiltersEl = document.getElementById("paper-topic-filters");
+      const paperSearchInput = document.getElementById("paper-search-input");
+      const paperResetBtn = document.getElementById("paper-reset-btn");
+      const paperResultsCountEl = document.getElementById("paper-results-count");
+      const paperActiveSummaryEl = document.getElementById("paper-active-summary");
+      const paperSortBtns = paperFilterPanelEl.querySelectorAll("[data-paper-sort]");
+      const entriesListEl = document.getElementById("paper-entries-list");
+      const quickIndexSectionEl = document.getElementById("quick-index-section");
+      const quickIndexTbodyEl = document.getElementById("quick-index-tbody");
+      const emptyStateEl = document.getElementById("paper-empty-state");
+
+      const rowMap = new Map();
+      if (quickIndexTbodyEl) {
+        quickIndexTbodyEl.querySelectorAll("tr[data-paper-row]").forEach(function (tr) {
+          rowMap.set(tr.getAttribute("data-paper-row"), tr);
+        });
+      }
+
+      const paperItems = Array.prototype.slice
+        .call(proseEl.querySelectorAll("[data-paper-entry]"))
+        .map(function (el, idx) {
+          const id = el.getAttribute("data-paper-entry") || "";
+          const rawIdx = parseInt(el.getAttribute("data-paper-idx"), 10);
+          const year = String(el.getAttribute("data-paper-year") || "").trim();
+          const venue = String(el.getAttribute("data-paper-venue") || "").trim();
+          const method = String(el.getAttribute("data-paper-method") || "").trim();
+          const topics = String(el.getAttribute("data-paper-topics") || "")
+            .split("|")
+            .map(function (s) {
+              return s.trim();
+            })
+            .filter(Boolean);
+          const haystack = (
+            (el.getAttribute("data-paper-search") || "") +
+            " " +
+            (el.textContent || "")
+          )
+            .replace(/\s+/g, " ")
+            .toLowerCase();
+
+          return {
+            id: id,
+            idx: Number.isNaN(rawIdx) ? idx : rawIdx,
+            el: el,
+            rowEl: rowMap.get(id) || null,
+            year: year,
+            yearNum: parseInt(year, 10) || 0,
+            venue: venue,
+            method: method,
+            topics: topics,
+            haystack: haystack
+          };
+        });
+
+      const paperState = {
+        years: new Set(),
+        venues: new Set(),
+        topics: new Set(),
+        sortBy: "chronological",
+        query: ""
+      };
+
+      function getPaperTopicLabel(topicId) {
+        const found = PAPER_TOPIC_LABELS[topicId];
+        return found ? found[articleLang] : topicId;
+      }
+
+      function parseMultiParam(rawVal) {
+        if (!rawVal) return [];
+        return String(rawVal)
+          .split(",")
+          .map(function (s) {
+            return s.trim();
+          })
+          .filter(Boolean);
+      }
+
+      const urlParams = new URLSearchParams(window.location.search);
+      parseMultiParam(urlParams.get("year")).forEach(function (yr) {
+        if (paperItems.some(function (it) { return it.year === yr; })) {
+          paperState.years.add(yr);
+        }
+      });
+      parseMultiParam(urlParams.get("venue")).forEach(function (vn) {
+        if (paperItems.some(function (it) { return it.venue === vn; })) {
+          paperState.venues.add(vn);
+        }
+      });
+      parseMultiParam(urlParams.get("topic")).forEach(function (tp) {
+        if (paperItems.some(function (it) { return it.topics.includes(tp); })) {
+          paperState.topics.add(tp);
+        }
+      });
+      const pQuery = urlParams.get("q");
+      if (pQuery && paperSearchInput) {
+        paperState.query = pQuery;
+        paperSearchInput.value = pQuery;
+      }
+
+      function hasActivePaperFilter() {
+        return (
+          paperState.years.size > 0 ||
+          paperState.venues.size > 0 ||
+          paperState.topics.size > 0 ||
+          paperState.query.trim() !== ""
+        );
+      }
+
+      function renderPaperAxes() {
+        const total = paperItems.length;
+
+        /* 1. Year axis (descending) */
+        const yearSet = new Set();
+        paperItems.forEach(function (it) {
+          if (it.year) yearSet.add(it.year);
+        });
+        const sortedYears = Array.from(yearSet).sort(function (a, b) {
+          return b.localeCompare(a);
+        });
+        const yearAxisItems = [
+          { id: "all", label: dict.allOption, count: total },
+          ...sortedYears.map(function (yr) {
+            return {
+              id: yr,
+              label: yr,
+              count: paperItems.filter(function (it) {
+                return it.year === yr;
+              }).length
+            };
+          })
+        ];
+        bindMultiAxisRow(yearFiltersEl, yearAxisItems, paperState.years, "data-p-year", function (clicked) {
+          toggleMultiSelect(paperState.years, clicked);
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+
+        /* 2. Venue axis */
+        const venueSet = new Set();
+        paperItems.forEach(function (it) {
+          if (it.venue) venueSet.add(it.venue);
+        });
+        const orderedVenues = [];
+        PAPER_VENUE_ORDER.forEach(function (v) {
+          if (venueSet.has(v)) orderedVenues.push(v);
+        });
+        Array.from(venueSet)
+          .sort()
+          .forEach(function (v) {
+            if (!orderedVenues.includes(v)) orderedVenues.push(v);
+          });
+        const venueAxisItems = [
+          { id: "all", label: dict.allOption, count: total },
+          ...orderedVenues.map(function (v) {
+            return {
+              id: v,
+              label: v,
+              count: paperItems.filter(function (it) {
+                return it.venue === v;
+              }).length
+            };
+          })
+        ];
+        bindMultiAxisRow(venueFiltersEl, venueAxisItems, paperState.venues, "data-p-venue", function (clicked) {
+          toggleMultiSelect(paperState.venues, clicked);
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+
+        /* 3. Topic axis */
+        const topicSet = new Set();
+        paperItems.forEach(function (it) {
+          it.topics.forEach(function (tp) {
+            topicSet.add(tp);
+          });
+        });
+        const orderedTopics = [];
+        PAPER_TOPIC_ORDER.forEach(function (tp) {
+          if (topicSet.has(tp)) orderedTopics.push(tp);
+        });
+        Array.from(topicSet)
+          .sort()
+          .forEach(function (tp) {
+            if (!orderedTopics.includes(tp)) orderedTopics.push(tp);
+          });
+        const topicAxisItems = [
+          { id: "all", label: dict.allOption, count: total },
+          ...orderedTopics.map(function (tp) {
+            return {
+              id: tp,
+              label: getPaperTopicLabel(tp),
+              count: paperItems.filter(function (it) {
+                return it.topics.includes(tp);
+              }).length
+            };
+          })
+        ];
+        bindMultiAxisRow(topicFiltersEl, topicAxisItems, paperState.topics, "data-p-topic", function (clicked) {
+          toggleMultiSelect(paperState.topics, clicked);
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+
+        if (paperResetBtn) {
+          paperResetBtn.hidden = !hasActivePaperFilter();
+        }
+      }
+
+      function matchesPaperItem(it, qTokens) {
+        if (paperState.years.size > 0 && !paperState.years.has(it.year)) return false;
+        if (paperState.venues.size > 0 && !paperState.venues.has(it.venue)) return false;
+        if (
+          paperState.topics.size > 0 &&
+          !it.topics.some(function (tp) {
+            return paperState.topics.has(tp);
+          })
+        ) {
+          return false;
+        }
+        if (!qTokens.length) return true;
+        for (let i = 0; i < qTokens.length; i += 1) {
+          if (!it.haystack.includes(qTokens[i])) return false;
+        }
+        return true;
+      }
+
+      function renderFilteredPapers() {
+        const q = paperState.query.trim().toLowerCase();
+        const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+        const ordered = paperItems.slice().sort(function (a, b) {
+          if (paperState.sortBy === "methodAsc") {
+            return a.method.localeCompare(b.method) || a.idx - b.idx;
+          }
+          if (paperState.sortBy === "newest") {
+            return b.yearNum - a.yearNum || b.idx - a.idx;
+          }
+          return a.idx - b.idx;
+        });
+
+        const matched = [];
+        ordered.forEach(function (it) {
+          const ok = matchesPaperItem(it, qTokens);
+          it.el.hidden = !ok;
+          it.el.classList.remove("is-last-visible");
+          if (entriesListEl) {
+            entriesListEl.appendChild(it.el);
+          }
+          if (it.rowEl) {
+            it.rowEl.hidden = !ok;
+            if (quickIndexTbodyEl) {
+              quickIndexTbodyEl.appendChild(it.rowEl);
+            }
+          }
+          if (ok) matched.push(it);
+        });
+
+        if (matched.length > 0) {
+          matched[matched.length - 1].el.classList.add("is-last-visible");
+        }
+
+        const hasAny = matched.length > 0;
+        if (quickIndexSectionEl) quickIndexSectionEl.hidden = !hasAny;
+        if (entriesListEl) entriesListEl.hidden = !hasAny;
+        if (emptyStateEl) emptyStateEl.hidden = hasAny;
+
+        if (paperResultsCountEl) {
+          paperResultsCountEl.textContent = dict.showingPapersCount(matched.length, paperItems.length);
+        }
+
+        if (paperActiveSummaryEl) {
+          const parts = [];
+          if (paperState.years.size > 0) {
+            parts.push(Array.from(paperState.years).join(" / "));
+          }
+          if (paperState.venues.size > 0) {
+            parts.push(Array.from(paperState.venues).join(" / "));
+          }
+          if (paperState.topics.size > 0) {
+            parts.push(
+              Array.from(paperState.topics)
+                .map(function (tp) {
+                  return "#" + getPaperTopicLabel(tp);
+                })
+                .join(" / ")
+            );
+          }
+          if (paperState.query.trim()) parts.push('"' + paperState.query.trim() + '"');
+          paperActiveSummaryEl.textContent = parts.length
+            ? dict.activeFilterPrefix + parts.join(" · ")
+            : "";
+        }
+
+        if (paperResetBtn) {
+          paperResetBtn.hidden = !hasActivePaperFilter();
+        }
+
+        /* Sync inline active states inside paper entries */
+        proseEl.querySelectorAll("[data-inline-paper-year]").forEach(function (btn) {
+          btn.classList.toggle("is-active", paperState.years.has(btn.getAttribute("data-inline-paper-year")));
+        });
+        proseEl.querySelectorAll("[data-inline-paper-venue]").forEach(function (btn) {
+          btn.classList.toggle("is-active", paperState.venues.has(btn.getAttribute("data-inline-paper-venue")));
+        });
+        proseEl.querySelectorAll("[data-inline-paper-topic]").forEach(function (btn) {
+          btn.classList.toggle("is-active", paperState.topics.has(btn.getAttribute("data-inline-paper-topic")));
+        });
+
+        rebuildArticleToc();
+      }
+
+      proseEl.querySelectorAll("[data-inline-paper-year]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          toggleMultiSelect(paperState.years, btn.getAttribute("data-inline-paper-year"));
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+      });
+
+      proseEl.querySelectorAll("[data-inline-paper-venue]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          toggleMultiSelect(paperState.venues, btn.getAttribute("data-inline-paper-venue"));
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+      });
+
+      proseEl.querySelectorAll("[data-inline-paper-topic]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          toggleMultiSelect(paperState.topics, btn.getAttribute("data-inline-paper-topic"));
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+      });
+
+      paperSortBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          paperState.sortBy = btn.getAttribute("data-paper-sort");
+          paperSortBtns.forEach(function (b) {
+            b.classList.toggle("is-active", b.getAttribute("data-paper-sort") === paperState.sortBy);
+          });
+          renderFilteredPapers();
+        });
+      });
+
+      if (paperSearchInput) {
+        paperSearchInput.addEventListener("input", function (e) {
+          paperState.query = e.target.value;
+          renderFilteredPapers();
+        });
+      }
+
+      if (paperResetBtn) {
+        paperResetBtn.addEventListener("click", function () {
+          paperState.years.clear();
+          paperState.venues.clear();
+          paperState.topics.clear();
+          paperState.query = "";
+          if (paperSearchInput) paperSearchInput.value = "";
+          renderPaperAxes();
+          renderFilteredPapers();
+        });
+      }
+
+      renderPaperAxes();
+      renderFilteredPapers();
     }
   }
 
@@ -289,22 +838,33 @@
 
     const state = {
       lang: "en",
-      activeTag: "all",
-      activeEdition: "all",
+      activeTags: new Set(),
+      activeEditions: new Set(),
       sortBy: "updatedDesc",
       query: ""
     };
 
     const params = new URLSearchParams(window.location.search);
-    const initialTag = params.get("tag");
-    if (initialTag && entries.some((e) => e.tags.includes(initialTag))) {
-      state.activeTag = initialTag;
+    const initialTagParam = params.get("tag");
+    if (initialTagParam) {
+      initialTagParam
+        .split(",")
+        .map(function (s) {
+          return s.trim();
+        })
+        .filter(Boolean)
+        .forEach(function (tg) {
+          if (entries.some((e) => e.tags.includes(tg))) {
+            state.activeTags.add(tg);
+          }
+        });
     }
 
     const tagFiltersEl = document.getElementById("tag-filters");
     const editionFiltersEl = document.getElementById("edition-filters");
     const threadsContainer = document.getElementById("threads-container");
     const resultsCountEl = document.getElementById("results-count");
+    const postsHintEl = document.getElementById("posts-hint");
     const searchInput = document.getElementById("search-input");
     const resetBtn = document.getElementById("reset-filters-btn");
     const langBtns = document.querySelectorAll("[data-lang-btn]");
@@ -332,10 +892,18 @@
       return found ? found[state.lang] : tagId;
     }
 
+    function getEditionOptionLabel(edId) {
+      const dict = t();
+      if (edId === "bilingual") return dict.bilingualOption;
+      if (edId === "en") return dict.enOnlyOption;
+      if (edId === "zh") return dict.zhOnlyOption;
+      return edId;
+    }
+
     function hasAnyActiveFilter() {
       return (
-        state.activeTag !== "all" ||
-        state.activeEdition !== "all" ||
+        state.activeTags.size > 0 ||
+        state.activeEditions.size > 0 ||
         state.query.trim() !== ""
       );
     }
@@ -372,33 +940,6 @@
       updateDarkLabel();
     }
 
-    function bindAxisRow(containerEl, items, activeValue, attrName, onSelect) {
-      containerEl.innerHTML = items
-        .map(function (item) {
-          return (
-            '<button type="button" role="tab" class="axis-tab" ' +
-            attrName +
-            '="' +
-            escapeHtml(item.id) +
-            '" aria-selected="' +
-            (activeValue === item.id ? "true" : "false") +
-            '">' +
-            escapeHtml(item.label) +
-            '<span class="axis-count">(' +
-            item.count +
-            ")</span></button>"
-          );
-        })
-        .join("");
-
-      containerEl.querySelectorAll("[" + attrName + "]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          const clicked = btn.getAttribute(attrName);
-          onSelect(activeValue === clicked && clicked !== "all" ? "all" : clicked);
-        });
-      });
-    }
-
     function renderFilterAxes() {
       const dict = t();
       const total = entries.length;
@@ -431,8 +972,8 @@
         })
       ];
 
-      bindAxisRow(tagFiltersEl, tagItems, state.activeTag, "data-tag", function (val) {
-        state.activeTag = val;
+      bindMultiAxisRow(tagFiltersEl, tagItems, state.activeTags, "data-tag", function (clicked) {
+        toggleMultiSelect(state.activeTags, clicked);
         renderFilterAxes();
         renderPostsList();
       });
@@ -457,8 +998,8 @@
 
       const editionItems = [{ id: "all", label: dict.allOption, count: total }, ...editionCandidates];
 
-      bindAxisRow(editionFiltersEl, editionItems, state.activeEdition, "data-edition", function (val) {
-        state.activeEdition = val;
+      bindMultiAxisRow(editionFiltersEl, editionItems, state.activeEditions, "data-edition", function (clicked) {
+        toggleMultiSelect(state.activeEditions, clicked);
         renderFilterAxes();
         renderPostsList();
       });
@@ -467,17 +1008,22 @@
     }
 
     function matchesEntry(entry, q) {
-      if (state.activeTag !== "all" && !entry.tags.includes(state.activeTag)) {
+      if (
+        state.activeTags.size > 0 &&
+        !entry.tags.some(function (tg) {
+          return state.activeTags.has(tg);
+        })
+      ) {
         return false;
       }
-      if (state.activeEdition === "bilingual" && entry.edition !== "bilingual") {
-        return false;
-      }
-      if (state.activeEdition === "en" && !entry.en) {
-        return false;
-      }
-      if (state.activeEdition === "zh" && !entry.zh) {
-        return false;
+      if (state.activeEditions.size > 0) {
+        const matchesAnyEdition = Array.from(state.activeEditions).some(function (ed) {
+          if (ed === "bilingual") return entry.edition === "bilingual";
+          if (ed === "en") return Boolean(entry.en);
+          if (ed === "zh") return Boolean(entry.zh);
+          return false;
+        });
+        if (!matchesAnyEdition) return false;
       }
       if (!q) return true;
 
@@ -522,6 +1068,31 @@
       });
 
       resultsCountEl.textContent = dict.showingCount(filtered.length, entries.length);
+      if (postsHintEl) {
+        const summaryParts = [];
+        if (state.activeTags.size > 0) {
+          summaryParts.push(
+            Array.from(state.activeTags)
+              .map(function (tg) {
+                return "#" + getTagLabel(tg);
+              })
+              .join(" / ")
+          );
+        }
+        if (state.activeEditions.size > 0) {
+          summaryParts.push(
+            Array.from(state.activeEditions)
+              .map(function (ed) {
+                return getEditionOptionLabel(ed);
+              })
+              .join(" / ")
+          );
+        }
+        if (q) summaryParts.push('"' + q + '"');
+        postsHintEl.textContent = summaryParts.length
+          ? dict.activeFilterPrefix + summaryParts.join(" · ")
+          : "";
+      }
       resetBtn.hidden = !hasAnyActiveFilter();
 
       if (!filtered.length) {
@@ -567,7 +1138,7 @@
 
           const tagButtonsHtml = entry.tags
             .map(function (tg) {
-              const isAct = state.activeTag === tg ? " is-active" : "";
+              const isAct = state.activeTags.has(tg) ? " is-active" : "";
               return (
                 '<button type="button" class="inline-filter-trigger' +
                 isAct +
@@ -640,8 +1211,7 @@
 
       threadsContainer.querySelectorAll("[data-inline-tag]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          const tg = btn.getAttribute("data-inline-tag");
-          state.activeTag = state.activeTag === tg ? "all" : tg;
+          toggleMultiSelect(state.activeTags, btn.getAttribute("data-inline-tag"));
           renderFilterAxes();
           renderPostsList();
         });
@@ -649,8 +1219,7 @@
 
       threadsContainer.querySelectorAll("[data-inline-edition]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          const ed = btn.getAttribute("data-inline-edition");
-          state.activeEdition = state.activeEdition === ed ? "all" : ed;
+          toggleMultiSelect(state.activeEditions, btn.getAttribute("data-inline-edition"));
           renderFilterAxes();
           renderPostsList();
         });
@@ -728,8 +1297,8 @@
     });
 
     resetBtn.addEventListener("click", function () {
-      state.activeTag = "all";
-      state.activeEdition = "all";
+      state.activeTags.clear();
+      state.activeEditions.clear();
       state.query = "";
       searchInput.value = "";
       renderFilterAxes();

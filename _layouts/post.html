@@ -142,6 +142,10 @@ layout: null
         </div>
       </header>
 
+      {% if page.paper_collection %}
+        {% include paper-collection-filter.html %}
+      {% endif %}
+
       <div class="article-grid">
         <aside class="article-spine" id="article-spine" aria-label="{% if is_chinese %}本页目录{% else %}On this page{% endif %}">
           <div class="article-spine-sticky">

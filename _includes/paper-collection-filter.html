@@ -1,0 +1,48 @@
+<section class="filter-panel paper-filter-panel" id="paper-filter-panel" aria-label="{% if is_chinese %}按年份、刊物与主题筛选论文{% else %}Filter papers by year, venue, and topic{% endif %}">
+  <div class="filter-axis-row">
+    <span class="axis-label" id="paper-year-axis-label">{% if is_chinese %}发表年份{% else %}Year{% endif %}</span>
+    <div class="axis-options" id="paper-year-filters" role="tablist" aria-multiselectable="true"></div>
+  </div>
+
+  <div class="filter-axis-row">
+    <span class="axis-label" id="paper-venue-axis-label">{% if is_chinese %}发表刊物{% else %}Venue{% endif %}</span>
+    <div class="axis-options" id="paper-venue-filters" role="tablist" aria-multiselectable="true"></div>
+  </div>
+
+  <div class="filter-axis-row">
+    <span class="axis-label" id="paper-topic-axis-label">{% if is_chinese %}研究主题{% else %}Topic{% endif %}</span>
+    <div class="axis-options" id="paper-topic-filters" role="tablist" aria-multiselectable="true"></div>
+  </div>
+
+  <div class="filter-toolbar">
+    <div class="search-line search-line--papers">
+      <svg class="search-icon" width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="8.5" cy="8.5" r="5.75" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M13 13L17.2 17.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <input
+        type="search"
+        id="paper-search-input"
+        placeholder="{% if is_chinese %}检索标题、方法简称（如 TPT / SAR）、作者、机构或关键词...{% else %}Filter by title, method (TPT / SAR), author, or keyword...{% endif %}"
+        autocomplete="off"
+      >
+    </div>
+
+    <div class="toolbar-right">
+      <div class="text-switch" role="group" aria-label="{% if is_chinese %}论文排序{% else %}Sort papers{% endif %}">
+        <span class="axis-muted-label">{% if is_chinese %}排序{% else %}Sort{% endif %}</span>
+        <button type="button" class="plain-toggle is-active" data-paper-sort="chronological">{% if is_chinese %}时间脉络{% else %}Timeline{% endif %}</button>
+        <span class="slash-sep" aria-hidden="true">/</span>
+        <button type="button" class="plain-toggle" data-paper-sort="newest">{% if is_chinese %}最新发表{% else %}Newest{% endif %}</button>
+        <span class="slash-sep" aria-hidden="true">/</span>
+        <button type="button" class="plain-toggle" data-paper-sort="methodAsc">{% if is_chinese %}方法简称{% else %}Method{% endif %}</button>
+      </div>
+      <button type="button" class="reset-filter-link" id="paper-reset-btn" hidden>{% if is_chinese %}重置{% else %}Reset{% endif %}</button>
+    </div>
+  </div>
+</section>
+
+<div class="results-bar paper-results-bar" id="paper-results-bar">
+  <span id="paper-results-count"></span>
+  <span class="sync-hint" id="paper-active-summary"></span>
+</div>
