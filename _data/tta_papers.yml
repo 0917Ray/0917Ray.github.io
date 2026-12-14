@@ -29,6 +29,7 @@
   venue_url: "https://openreview.net/forum?id=uXl3bZLkr3c"
   pdf_url: "https://openreview.net/pdf?id=uXl3bZLkr3c"
   code_url: "https://github.com/DequanWang/tent"
+  project_url: ""
   bibtex: |
     @inproceedings{wang2021tent,
       title     = {Tent: Fully Test-Time Adaptation by Entropy Minimization},
@@ -66,6 +67,7 @@
   venue_url: "https://proceedings.mlr.press/v162/niu22a.html"
   pdf_url: "https://proceedings.mlr.press/v162/niu22a/niu22a.pdf"
   code_url: "https://github.com/mr-eggplant/EATA"
+  project_url: ""
   bibtex: |
     @inproceedings{niu2022efficient,
       title     = {Efficient Test-Time Model Adaptation without Forgetting},
@@ -106,6 +108,7 @@
   venue_url: "https://proceedings.neurips.cc/paper_files/paper/2022/hash/fc28053a08f59fccb48b11f2e31e81c7-Abstract-Conference.html"
   pdf_url: "https://proceedings.neurips.cc/paper_files/paper/2022/file/fc28053a08f59fccb48b11f2e31e81c7-Paper-Conference.pdf"
   code_url: "https://github.com/zhangmarvin/memo"
+  project_url: ""
   bibtex: |
     @inproceedings{zhang2022memo,
       title     = {MEMO: Test Time Robustness via Adaptation and Augmentation},
@@ -146,6 +149,7 @@
   venue_url: "https://proceedings.neurips.cc/paper_files/paper/2022/hash/5bf2b802e24106064dc547ae9283bb0c-Abstract-Conference.html"
   pdf_url: "https://proceedings.neurips.cc/paper_files/paper/2022/file/5bf2b802e24106064dc547ae9283bb0c-Paper-Conference.pdf"
   code_url: "https://github.com/azshue/TPT"
+  project_url: "https://azshue.github.io/TPT/"
   bibtex: |
     @inproceedings{shu2022tpt,
       title     = {Test-Time Prompt Tuning for Zero-Shot Generalization in Vision-Language Models},
@@ -187,6 +191,7 @@
   venue_url: "https://openreview.net/forum?id=g2YraF75Tj"
   pdf_url: "https://openreview.net/pdf?id=g2YraF75Tj"
   code_url: "https://github.com/mr-eggplant/SAR"
+  project_url: ""
   bibtex: |
     @inproceedings{niu2023towards,
       title     = {Towards Stable Test-Time Adaptation in Dynamic Wild World},
@@ -223,6 +228,7 @@
   venue_url: "https://openaccess.thecvf.com/content/CVPR2024/html/Yuan_TEA_Test-time_Energy_Adaptation_CVPR_2024_paper.html"
   pdf_url: "https://openaccess.thecvf.com/content/CVPR2024/papers/Yuan_TEA_Test-time_Energy_Adaptation_CVPR_2024_paper.pdf"
   code_url: "https://github.com/yuanyige/tea"
+  project_url: ""
   bibtex: |
     @inproceedings{yuan2024tea,
       title     = {TEA: Test-time Energy Adaptation},

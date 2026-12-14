@@ -21,7 +21,7 @@
           <td><a href="#{{ p.id | escape }}"><strong>{{ p.method | escape }}</strong></a></td>
           <td>{{ p.venue | escape }} {{ p.year | escape }}{% if p.honor_short != "" %} <span class="paper-venue-honor">({{ p.honor_short | escape }})</span>{% endif %}</td>
           <td>{% if is_zh %}{{ p.mechanism_zh | escape }}{% else %}{{ p.mechanism_en | escape }}{% endif %}</td>
-          <td><a href="{{ p.arxiv_url | escape }}" target="_blank" rel="noopener">arXiv</a> · <a href="{{ p.venue_url | escape }}" target="_blank" rel="noopener">{{ p.venue_short_label | escape }}</a></td>
+          <td><a href="{{ p.arxiv_url | escape }}" target="_blank" rel="noopener">arXiv</a> · <a href="{{ p.venue_url | escape }}" target="_blank" rel="noopener">{{ p.venue_short_label | escape }}</a>{% if p.project_url and p.project_url != "" %} · <a href="{{ p.project_url | escape }}" target="_blank" rel="noopener">{% if is_zh %}主页{% else %}Project{% endif %}</a>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -92,6 +92,10 @@
         <a href="{{ p.pdf_url | escape }}" target="_blank" rel="noopener">PDF</a>
         <span class="slash-sep" aria-hidden="true">·</span>
         <a href="{{ p.code_url | escape }}" target="_blank" rel="noopener">Code</a>
+        {% if p.project_url and p.project_url != "" %}
+        <span class="slash-sep" aria-hidden="true">·</span>
+        <a href="{{ p.project_url | escape }}" target="_blank" rel="noopener">{% if is_zh %}项目主页{% else %}Project Page{% endif %}</a>
+        {% endif %}
       </div>
       <div class="paper-bib-controls">
         <button type="button" class="bib-toggle-link" data-toggle-bib="bib-panel-{{ p.id | escape }}" aria-expanded="false">{% if is_zh %}查看 BibTeX{% else %}View BibTeX{% endif %}</button>
