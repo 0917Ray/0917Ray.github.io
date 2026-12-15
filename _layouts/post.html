@@ -142,10 +142,6 @@ layout: null
         </div>
       </header>
 
-      {% if page.paper_collection %}
-        {% include paper-collection-filter.html %}
-      {% endif %}
-
       <div class="article-grid">
         <aside class="article-spine" id="article-spine" aria-label="{% if is_chinese %}本页目录{% else %}On this page{% endif %}">
           <div class="article-spine-sticky">
@@ -164,13 +160,13 @@ layout: null
         <div class="adjacent-slot">
           {% if prev_post %}
             <span class="adjacent-label">{% if is_chinese %}上一篇{% else %}Previous{% endif %}</span>
-            <a class="adjacent-link" href="{{ prev_post.url | relative_url }}">← {{ prev_post.title | escape }}</a>
+            <a class="adjacent-link" href="{% if prev_post.external_url %}{{ prev_post.external_url | escape }}{% else %}{{ prev_post.url | relative_url }}{% endif %}">← {{ prev_post.title | escape }}</a>
           {% endif %}
         </div>
         <div class="adjacent-slot adjacent-slot--next">
           {% if next_post %}
             <span class="adjacent-label">{% if is_chinese %}下一篇{% else %}Next{% endif %}</span>
-            <a class="adjacent-link" href="{{ next_post.url | relative_url }}">{{ next_post.title | escape }} →</a>
+            <a class="adjacent-link" href="{% if next_post.external_url %}{{ next_post.external_url | escape }}{% else %}{{ next_post.url | relative_url }}{% endif %}">{{ next_post.title | escape }} →</a>
           {% endif %}
         </div>
       </nav>

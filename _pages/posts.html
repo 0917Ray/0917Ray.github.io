@@ -132,7 +132,8 @@ redirect_from:
       {
         "title": {{ post.title | jsonify }},
         "description": {{ post.description | default: "" | jsonify }},
-        "url": {{ post.url | relative_url | jsonify }},
+        "url": {% if post.external_url %}{{ post.external_url | jsonify }}{% else %}{{ post.url | relative_url | jsonify }}{% endif %},
+        "sync_repo": {{ post.sync_repo | default: "" | jsonify }},
         "published_at": {{ post.date | date: "%Y-%m-%d" | jsonify }},
         "updated_at": {{ post.updated | default: post.date | date: "%Y-%m-%d" | jsonify }},
         "tags": {{ post.tags | jsonify }},

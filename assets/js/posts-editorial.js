@@ -808,11 +808,15 @@
           en: null,
           zh: null,
           tags: [],
+          syncRepo: "",
           publishedAt: p.published_at || "",
           updatedAt: p.updated_at || p.published_at || ""
         };
         groupedMap.set(key, group);
         entries.push(group);
+      }
+      if (p.sync_repo && !group.syncRepo) {
+        group.syncRepo = String(p.sync_repo).trim();
       }
       if (isZh) {
         group.zh = p;
@@ -1305,9 +1309,82 @@
       renderPostsList();
     });
 
+    async function syncLinkedRepoDates() {
+      const CACHE_TTL = 15 * 60 * 1000;
+      const linkedEntries = entries.filter(function (g) {
+        return Boolean(g.syncRepo);
+      });
+      if (!linkedEntries.length) return;
+
+      let anyChanged = false;
+
+      await Promise.allSettled(
+        linkedEntries.map(async function (group) {
+          const cacheKey = "posts:repo-updated:" + group.syncRepo;
+          try {
+            const cached = JSON.parse(localStorage.getItem(cacheKey));
+            if (cached && cached.date) {
+              if (cached.date > group.updatedAt) {
+                group.updatedAt = cached.date;
+                anyChanged = true;
+              }
+              if (cached.cachedAt && Date.now() - cached.cachedAt < CACHE_TTL) {
+                return;
+              }
+            }
+          } catch (e) {}
+
+          const controller = typeof AbortController === "function" ? new AbortController() : null;
+          const timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : null;
+          try {
+            const res = await fetch(
+              "https://api.github.com/repos/" + group.syncRepo + "/commits?per_page=1",
+              {
+                headers: {
+                  Accept: "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28"
+                },
+                cache: "no-store",
+                signal: controller ? controller.signal : undefined
+              }
+            );
+            if (!res.ok) return;
+            const commits = await res.json();
+            const latest = commits && commits[0];
+            const iso =
+              (latest && latest.commit && latest.commit.committer && latest.commit.committer.date) ||
+              (latest && latest.commit && latest.commit.author && latest.commit.author.date);
+            if (!iso) return;
+            const yyyyMmDd = String(iso).slice(0, 10);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) {
+              if (yyyyMmDd > group.updatedAt) {
+                group.updatedAt = yyyyMmDd;
+                anyChanged = true;
+              }
+              try {
+                localStorage.setItem(
+                  cacheKey,
+                  JSON.stringify({ date: yyyyMmDd, cachedAt: Date.now() })
+                );
+              } catch (e) {}
+            }
+          } catch (err) {
+            // Keep static fallback date silently
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        })
+      );
+
+      if (anyChanged) {
+        renderPostsList();
+      }
+    }
+
     applyLangChrome();
     renderFilterAxes();
     renderPostsList();
+    syncLinkedRepoDates();
   }
 
   if (viewMode === "article") {

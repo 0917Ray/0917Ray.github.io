@@ -1,16 +1,16 @@
 ---
-layout: post
+layout: redirect
 title: "Awesome TTA Papers"
-description: "A curated, living reading list of landmark Test-Time Adaptation (TTA) papers with verified proceedings links, authors, affiliations, takeaways, and one-click BibTeX citations."
+description: "A curated, living collection of landmark Test-Time Adaptation (TTA) papers with multi-select year, venue, and topic filters, full-text search, verified proceedings links, and one-click BibTeX citations."
 permalink: /posts/awesome-tta-papers/
+external_url: "/Awesome-Test-Time-Adaptation/?lang=en"
+sync_repo: "0917Ray/Awesome-Test-Time-Adaptation"
+sitemap: false
 date: 2026-12-14 00:00:00 +0800
-updated: 2026-12-14
+updated: 2026-12-15
 tags: [TTA]
 lang: en
 translation_key: awesome-tta-papers
-paper_collection: true
 ---
 
-A continuously updated collection of influential **Test-Time Adaptation (TTA)** papers tracing how pretrained models adapt online to distribution shifts during inference without access to source data. Filter by **year, venue, or research topic** above, click any inline tag on a paper entry, or click **Copy BibTeX** to copy a proceedings-verified citation directly to your clipboard.
-
-{% include tta-papers-body.html lang='en' %}
+Awesome Test-Time Adaptation TTA TTT CTTA TTPT Tent EATA MEMO TPT SAR TEA entropy minimization prompt tuning energy-based model sharpness-aware ICLR ICML NeurIPS CVPR BibTeX.

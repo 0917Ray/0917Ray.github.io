@@ -1,0 +1,24 @@
+---
+layout: null
+---
+{% assign is_chinese = false %}
+{% if page.lang == 'zh-CN' %}{% assign is_chinese = true %}{% endif %}
+{% assign target_url = page.external_url | default: '/' %}
+<!doctype html>
+<html lang="{{ page.lang | default: 'en' | escape }}">
+<head>
+  <meta charset="utf-8">
+  <title>Redirecting · {{ page.title | escape }}</title>
+  <link rel="canonical" href="{{ target_url | absolute_url }}">
+  <meta http-equiv="refresh" content="0; url={{ target_url | escape }}">
+  <script>
+    try {
+      localStorage.setItem("ray-site-lang", "{{ is_chinese | replace: 'true', 'zh' | replace: 'false', 'en' }}");
+    } catch (e) {}
+    window.location.replace({{ target_url | jsonify }});
+  </script>
+</head>
+<body>
+  <p>{% if is_chinese %}正在跳转至专题页面：{% else %}Redirecting to {% endif %}<a href="{{ target_url | escape }}">{{ page.title | escape }}</a>…</p>
+</body>
+</html>
