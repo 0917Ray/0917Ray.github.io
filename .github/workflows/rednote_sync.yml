@@ -4,11 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       followers:
-        description: "Exact follower count (e.g. 3205)"
-        required: true
+        description: "Exact follower count (e.g. 3210; optional when batch is provided)"
+        required: false
+        default: ""
         type: string
       date:
         description: "Date in YYYY/MM/DD (leave empty for today in UTC+8)"
+        required: false
+        default: ""
+        type: string
+      batch:
+        description: "Optional historical batch 'YYYY/MM/DD:COUNT,YYYY/MM/DD:COUNT'"
         required: false
         default: ""
         type: string
@@ -46,14 +52,21 @@ jobs:
         env:
           INPUT_FOLLOWERS: ${{ inputs.followers }}
           INPUT_DATE: ${{ inputs.date }}
+          INPUT_BATCH: ${{ inputs.batch }}
           INPUT_SOURCE: ${{ inputs.source }}
           INPUT_FORCE: ${{ inputs.force }}
           LARK_WEBHOOK_URL: ${{ secrets.LARK_WEBHOOK_URL }}
           LARK_SECRET: ${{ secrets.LARK_SECRET }}
         run: |
-          args=(--followers "$INPUT_FOLLOWERS" --source "$INPUT_SOURCE" --notify-lark)
+          args=(--source "$INPUT_SOURCE" --notify-lark)
+          if [ -n "$INPUT_FOLLOWERS" ]; then
+            args+=(--followers "$INPUT_FOLLOWERS")
+          fi
           if [ -n "$INPUT_DATE" ]; then
             args+=(--date "$INPUT_DATE")
+          fi
+          if [ -n "$INPUT_BATCH" ]; then
+            args+=(--batch "$INPUT_BATCH")
           fi
           if [ "$INPUT_FORCE" = "true" ]; then
             args+=(--force)

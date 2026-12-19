@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rednote Creator Follower Auto-Sync (0917Ray)
 // @namespace    https://0917ray.github.io/
-// @version      1.2.0
+// @version      1.3.0
 // @description  Read exact follower count from Xiaohongshu Creator Center and auto-sync to GitHub Pages via workflow_dispatch.
 // @author       0917Ray
 // @match        https://creator.xiaohongshu.com/*
@@ -41,9 +41,12 @@
   let detectedVia = "";
   let lockedHighConfidence = false;
   let baselineFollowers = null;
+  let liveCsvMap = {};
+  let capturedHistoryMap = {};
   let syncInFlight = false;
   let pillEl = null;
   let statusTextEl = null;
+  let backfillBtnEl = null;
 
   function getTodayStrUTC8() {
     const now = new Date();
@@ -93,6 +96,165 @@
       if (n < low || n > high) return false;
     }
     return true;
+  }
+
+  /* --------------------------------------------------------------------------
+   * Historical 30-Day Total Follower Series Detector (for backfilling gaps)
+   * -------------------------------------------------------------------------- */
+  function normalizeHistoryDate(raw) {
+    if (raw === null || raw === undefined) return null;
+
+    // Unix timestamp in ms or seconds
+    if (typeof raw === "number" || (typeof raw === "string" && /^\d{10,13}$/.test(raw.trim()))) {
+      const num = Number(raw);
+      const ms = num < 1e11 ? num * 1000 : num;
+      if (ms > Date.UTC(2024, 0, 1) && ms < Date.UTC(2035, 0, 1)) {
+        const d = new Date(ms + 8 * 3600 * 1000);
+        return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCDate()).padStart(2, "0")}`;
+      }
+    }
+
+    const s = String(raw).trim();
+    let m = s.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
+    if (m) {
+      return `${m[1]}/${String(parseInt(m[2], 10)).padStart(2, "0")}/${String(parseInt(m[3], 10)).padStart(2, "0")}`;
+    }
+    let m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m8) {
+      return `${m8[1]}/${m8[2]}/${m8[3]}`;
+    }
+    let mShort = s.match(/^(\d{1,2})[/\-.](\d{1,2})$/);
+    if (mShort) {
+      const todayParts = getTodayStrUTC8().split("/").map((x) => parseInt(x, 10));
+      const mm = parseInt(mShort[1], 10);
+      const dd = parseInt(mShort[2], 10);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        const yr = mm > todayParts[1] || (mm === todayParts[1] && dd > todayParts[2]) ? todayParts[0] - 1 : todayParts[0];
+        return `${yr}/${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}`;
+      }
+    }
+    return null;
+  }
+
+  function isTotalFollowerScale(n) {
+    const ref = baselineFollowers || detectedFollowers;
+    if (!Number.isInteger(n)) return false;
+    if (ref && ref > 0) {
+      return n >= Math.floor(ref * 0.8) && n <= Math.ceil(ref * 1.3);
+    }
+    return n >= getMinFollowers() && n <= 100000000;
+  }
+
+  function collectSeriesFromPayload(root) {
+    const results = {};
+    const dateArrays = [];
+    const numArrays = [];
+
+    const DATE_KEYS = ["date", "dt", "day", "stat_date", "statDate", "date_str", "dateStr", "time", "timestamp", "x", "label"];
+    const TOTAL_VAL_KEYS = [
+      "total_fans",
+      "totalFans",
+      "fans_count",
+      "fansCount",
+      "all_fans",
+      "cum_fans",
+      "fans_num",
+      "fansNum",
+      "fans",
+      "value",
+      "count",
+      "num",
+      "y"
+    ];
+
+    function walk(node, depth) {
+      if (!node || typeof node !== "object" || depth > 8) return;
+
+      if (Array.isArray(node)) {
+        if (node.length >= 5 && node.length <= 120) {
+          // Shape 1: Array of daily point objects
+          if (node.every((it) => it && typeof it === "object" && !Array.isArray(it))) {
+            for (const valKey of TOTAL_VAL_KEYS) {
+              if (/rise|new|add|lose|cancel|inc|delta|net|rate/i.test(valKey)) continue;
+              const tempMap = {};
+              let okCount = 0;
+              for (const row of node) {
+                let dNorm = null;
+                for (const dk of DATE_KEYS) {
+                  if (dk in row) {
+                    dNorm = normalizeHistoryDate(row[dk]);
+                    if (dNorm) break;
+                  }
+                }
+                const vParsed = valKey in row ? parseExactInt(row[valKey]) : null;
+                if (dNorm && isTotalFollowerScale(vParsed)) {
+                  tempMap[dNorm] = vParsed;
+                  okCount += 1;
+                }
+              }
+              if (okCount >= Math.max(5, Math.floor(node.length * 0.8))) {
+                Object.assign(results, tempMap);
+                break;
+              }
+            }
+          }
+
+          // Track candidate parallel arrays (Shape 2: ECharts xAxis dates + series values)
+          const parsedDates = node.map(normalizeHistoryDate);
+          if (parsedDates.every(Boolean)) {
+            dateArrays.push(parsedDates);
+          } else {
+            const parsedNums = node.map(parseExactInt);
+            if (parsedNums.every((v) => isTotalFollowerScale(v))) {
+              numArrays.push(parsedNums);
+            }
+          }
+        }
+
+        for (const item of node) {
+          walk(item, depth + 1);
+        }
+        return;
+      }
+
+      for (const k of Object.keys(node)) {
+        if (/rise|new_fans|add_fans|lose|cancel|unfollow/i.test(k)) continue;
+        walk(node[k], depth + 1);
+      }
+    }
+
+    walk(root, 0);
+
+    // Pair parallel date & value arrays of matching length
+    if (Object.keys(results).length < 5 && dateArrays.length && numArrays.length) {
+      for (const dArr of dateArrays) {
+        const matchNums = numArrays.find((nArr) => nArr.length === dArr.length);
+        if (matchNums) {
+          for (let i = 0; i < dArr.length; i++) {
+            results[dArr[i]] = matchNums[i];
+          }
+          break;
+        }
+      }
+    }
+
+    return results;
+  }
+
+  function handleHistoryPayload(url, data) {
+    if (!data || typeof data !== "object") return;
+    if (!/fans|stat|data|trend|chart|analysis|overview/i.test(url) && !/statistic|data|fans/i.test(window.location.pathname)) {
+      return;
+    }
+    const todayStr = getTodayStrUTC8();
+    const series = collectSeriesFromPayload(data);
+    const dates = Object.keys(series).filter((d) => d >= "2025/01/01" && d <= todayStr);
+    if (dates.length < 5) return;
+
+    for (const d of dates) {
+      capturedHistoryMap[d] = series[d];
+    }
+    refreshBackfillButton();
   }
 
   /* --------------------------------------------------------------------------
@@ -212,7 +374,10 @@
                 res
                   .clone()
                   .json()
-                  .then((json) => handleCandidatePayload(reqUrl, json, "api-fetch"))
+                  .then((json) => {
+                    handleCandidatePayload(reqUrl, json, "api-fetch");
+                    handleHistoryPayload(reqUrl, json);
+                  })
                   .catch(() => {});
               } catch (e) {}
             }).catch(() => {});
@@ -236,6 +401,7 @@
               if (/\/api\//i.test(u) && typeof this.responseText === "string" && this.responseText.startsWith("{")) {
                 const json = JSON.parse(this.responseText);
                 handleCandidatePayload(u, json, "api-xhr");
+                handleHistoryPayload(u, json);
               }
             } catch (e) {}
           });
@@ -374,6 +540,12 @@
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter((l) => /^\d{4}\/\d{2}\/\d{2},\d+$/.test(l));
+        const nextMap = {};
+        for (const line of lines) {
+          const [dStr, cStr] = line.split(",");
+          nextMap[dStr] = parseInt(cStr, 10);
+        }
+        liveCsvMap = nextMap;
         if (lines.length) {
           const lastVal = parseInt(lines[lines.length - 1].split(",")[1], 10);
           if (Number.isFinite(lastVal) && lastVal > 0) {
@@ -386,6 +558,7 @@
             }
           }
         }
+        refreshBackfillButton();
       }
     } catch (e) {}
   }
@@ -470,6 +643,92 @@
           if (errJson.message) detail += `: ${errJson.message}`;
         } catch (e) {}
         updatePillUI(`⚠️ 同步失败 (${detail})`, "#971B49");
+      }
+    } catch (err) {
+      updatePillUI(`⚠️ 网络错误: ${err && err.message ? err.message : "unknown"}`, "#971B49");
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
+  function getMissingHistoryEntries() {
+    const allDates = Object.keys(capturedHistoryMap).sort();
+    return allDates.filter((d) => !(d in liveCsvMap)).map((d) => ({ date: d, count: capturedHistoryMap[d] }));
+  }
+
+  function refreshBackfillButton() {
+    ensurePillUI();
+    if (!backfillBtnEl) return;
+    const missing = getMissingHistoryEntries();
+    if (missing.length > 0) {
+      backfillBtnEl.style.display = "inline-block";
+      backfillBtnEl.textContent = `补齐历史 ${missing.length} 天`;
+      updatePillUI(
+        `📕 已捕获总粉丝历史曲线（缺 ${missing.length} 天：${missing[0].date}~${missing[missing.length - 1].date}）`,
+        "#971B49"
+      );
+    } else {
+      backfillBtnEl.style.display = "none";
+    }
+  }
+
+  async function dispatchHistoryBackfill() {
+    if (syncInFlight) return;
+    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
+    if (!token) {
+      openSettingsPrompt();
+      return;
+    }
+    const missing = getMissingHistoryEntries();
+    if (!missing.length) {
+      window.alert("当前捕获到的日期在线上 CSV 中已全部存在，无需补齐。");
+      return;
+    }
+    const preview = missing
+      .slice(0, 4)
+      .map((x) => `${x.date}: ${x.count}`)
+      .join(", ");
+    const ok = window.confirm(
+      `即将一键补齐 ${missing.length} 天的历史总粉丝记录到 GitHub：\n` +
+        `区间：${missing[0].date} ~ ${missing[missing.length - 1].date}\n` +
+        `示例：${preview}${missing.length > 4 ? " ..." : ""}\n\n` +
+        `确认立即推送？`
+    );
+    if (!ok) return;
+
+    const batchStr = missing.map((x) => `${x.date}:${x.count}`).join(",");
+    syncInFlight = true;
+    updatePillUI(`📕 正在批量补齐 ${missing.length} 天历史数据…`, "#004E51");
+
+    try {
+      const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+      const res = await gmRequest({
+        method: "POST",
+        url: apiUrl,
+        timeout: 12000,
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+          "Content-Type": "application/json"
+        },
+        data: JSON.stringify({
+          ref: TARGET_BRANCH,
+          inputs: {
+            batch: batchStr,
+            source: "mac-history-backfill"
+          }
+        })
+      });
+
+      if (res.status === 204) {
+        for (const item of missing) {
+          liveCsvMap[item.date] = item.count;
+        }
+        if (backfillBtnEl) backfillBtnEl.style.display = "none";
+        updatePillUI(`✅ 已推送 ${missing.length} 天历史数据至 GitHub（约 20 秒后生效）`, "#004E51");
+      } else {
+        updatePillUI(`⚠️ 批量补齐失败 (HTTP ${res.status})`, "#971B49");
       }
     } catch (err) {
       updatePillUI(`⚠️ 网络错误: ${err && err.message ? err.message : "unknown"}`, "#971B49");
@@ -610,8 +869,29 @@
       }
     });
 
+    backfillBtnEl = document.createElement("button");
+    backfillBtnEl.type = "button";
+    backfillBtnEl.textContent = "补齐历史";
+    backfillBtnEl.title = "将当前页面捕获到的近 30 天缺失总粉丝数一键补齐到 GitHub";
+    backfillBtnEl.style.cssText = [
+      "display:none",
+      "border:1px solid #fff",
+      "background:#fff",
+      "color:#971B49",
+      "font-weight:600",
+      "border-radius:999px",
+      "padding:2px 9px",
+      "font-size:11px",
+      "cursor:pointer"
+    ].join(";");
+    backfillBtnEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dispatchHistoryBackfill();
+    });
+
     pillEl.appendChild(statusTextEl);
     if (!isLoginPage()) {
+      pillEl.appendChild(backfillBtnEl);
       pillEl.appendChild(syncBtn);
     }
     mountRoot.appendChild(pillEl);
