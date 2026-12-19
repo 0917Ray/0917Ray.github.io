@@ -31,10 +31,16 @@ GITHUB_PAT="你的github_pat_xxx" bash "tools/rednote-sync/push_count.sh" 3205
 
 ## 方案 1：Mac 全自动同步（主力方案，零风控、拿精确个位数）
 
-### 1. 安装 Tampermonkey 脚本
-1. 在你平时登录小红书创作者中心（`https://creator.xiaohongshu.com`）的浏览器（如 Chrome 或 Safari）中安装 **Tampermonkey（篡改猴）** 扩展。
-2. 打开 Tampermonkey 面板 → **添加新脚本**，将 [`rednote-creator-sync.user.js`](./rednote-creator-sync.user.js) 的全部内容粘贴进去并保存（`Cmd + S`）。
-3. 打开 `https://creator.xiaohongshu.com/new/home`（若未登录先扫码登录一次）：
+### 1. 安装 Tampermonkey 脚本（注意开启 Chrome 权限开关！）
+1. 在你平时登录小红书创作者中心（`https://creator.xiaohongshu.com`）的浏览器（如 Chrome）中安装 **Tampermonkey（篡改猴）** 扩展。
+2. **⚠️ 关键一步（新版 Chrome 必做，否则脚本完全不会运行）**：
+   - 在 Chrome 地址栏粘贴并回车打开：`chrome://extensions/` → 打开右上角的 **「开发者模式 (Developer mode)」**。
+   - 再点进 Tampermonkey 的 **「详情 (Details)」**（或直达 `chrome://extensions/?id=dhdgffkkebhmkfjojejmpbldmpobfkfo`），往下滑找到 **「允许运行用户脚本 (Allow User Scripts)」** 并**打开**。
+3. **一键安装脚本（无需手动复制粘贴，避免保留默认模板头导致 `@match` 失效）**：
+   - 直接在装了 Tampermonkey 的浏览器打开下面这个链接，Tampermonkey 会自动弹出安装界面，点击 **「安装 / 重新安装」**：
+     `https://raw.githubusercontent.com/0917Ray/0917Ray.github.io/main/tools/rednote-sync/rednote-creator-sync.user.js`
+   - *（若手动粘贴，请务必先 `Cmd + A` 全选删空编辑器里自带的默认 `// ==UserScript==` 模板，再粘贴 [`rednote-creator-sync.user.js`](./rednote-creator-sync.user.js) 保存。）*
+4. 打开或刷新 `https://creator.xiaohongshu.com/new/home`（若未登录先扫码登录一次）：
    - 页面右下角会出现胶囊按钮 **`📕 检测到粉丝 x,xxx · 点击配置 GitHub Token`**。
    - 点击它，粘贴第 0 步生成的 `github_pat_...`，脚本会立即自动完成首次推送，并变为 **`📕 粉丝 x,xxx · 已推送 GitHub ✓`**。
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rednote Creator Follower Auto-Sync (0917Ray)
 // @namespace    https://0917ray.github.io/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Read exact follower count from Xiaohongshu Creator Center and auto-sync to GitHub Pages via workflow_dispatch.
 // @author       0917Ray
 // @match        https://creator.xiaohongshu.com/*
@@ -240,17 +240,38 @@
     }
     if (!document.body) return;
 
-    // Strategy A: Inline pattern like "1234 粉丝" or "粉丝 1234" or "粉丝数 1,234" inside profile header blocks
-    const candidates = document.querySelectorAll("div, span, p, li, section");
-    for (const el of candidates) {
-      if (el.children.length > 6) continue;
-      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (!txt || txt.length > 60) continue;
-      if (/新增|净增|取关|昨日|近\s*7|近\s*30|万/.test(txt)) continue;
+    // Strategy A: Leaf label ("粉丝" / "粉丝数" / "总粉丝") paired with sibling integer node
+    const allEls = document.querySelectorAll("span, div, p, dt, dd, strong, b, em, a, li");
+    for (const el of allEls) {
+      if (el.children.length > 0) continue;
+      const label = (el.textContent || "").trim();
+      if (!/^(粉丝数|总粉丝|粉丝总量|粉丝)$/.test(label)) continue;
 
-      let m = txt.match(/^(?:粉丝数|总粉丝|粉丝)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})$/);
+      const parent = el.parentElement;
+      if (!parent) continue;
+      for (const sib of parent.children) {
+        if (sib === el) continue;
+        const sibTxt = (sib.textContent || "").replace(/\s+/g, " ").trim();
+        if (/^[0-9]{1,3}(?:,[0-9]{3})+$|^[0-9]{3,9}$/.test(sibTxt)) {
+          const parsed = parseExactInt(sibTxt);
+          if (isValidFollowerCount(parsed)) {
+            onFollowersDetected(parsed, "dom-sibling");
+            return;
+          }
+        }
+      }
+    }
+
+    // Strategy B: Compact block text matching "3,205 粉丝" or "粉丝数 3,205" (ignoring rounded 万 values)
+    for (const el of allEls) {
+      if (el.children.length > 8) continue;
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!txt || txt.length > 120) continue;
+      if (/新增粉丝|净增粉丝|取消关注/.test(txt)) continue;
+
+      let m = txt.match(/(?:粉丝数|总粉丝|粉丝)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?![.\d万wWkK%])/);
       if (!m) {
-        m = txt.match(/^(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)$/);
+        m = txt.match(/(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)/);
       }
       if (m) {
         const parsed = parseExactInt(m[1]);
@@ -417,7 +438,14 @@
   }
 
   function ensurePillUI() {
-    if (pillEl || !document.body) return;
+    const mountRoot = document.body || document.documentElement;
+    if (!mountRoot) return;
+    if (pillEl) {
+      if (!pillEl.isConnected) {
+        mountRoot.appendChild(pillEl);
+      }
+      return;
+    }
 
     pillEl = document.createElement("div");
     pillEl.id = "ray-rednote-sync-pill";
@@ -486,7 +514,7 @@
     if (!isLoginPage()) {
       pillEl.appendChild(syncBtn);
     }
-    document.body.appendChild(pillEl);
+    mountRoot.appendChild(pillEl);
   }
 
   function updatePillUI(message, bgColor) {
@@ -528,6 +556,7 @@
         }
         return;
       }
+      ensurePillUI();
       scanInitialStateAndDom();
     }, 800);
   }
