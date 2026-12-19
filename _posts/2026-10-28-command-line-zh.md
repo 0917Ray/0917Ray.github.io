@@ -5,7 +5,7 @@ title: "命令行速查"
 description: "tmux 与日常终端命令的简明参考。"
 permalink: /posts/command-line/zh/
 date: 2026-10-28 00:00:00 +0800
-updated: 2026-11-07
+updated: 2026-12-19
 tags: [Tools]
 lang: zh-CN
 translation_key: command-line
@@ -76,12 +76,15 @@ tail -f train.log        # 持续查看日志（Ctrl+C 退出）
 
 ```bash
 ps -u "$USER" -f         # 查看自己的进程及 PID
+ps -ww -fp PID           # 查看指定 PID 的所属用户与完整命令行
 pgrep -af 'train.py'     # 按脚本名称查找进程
 top                      # 查看进程（P：CPU，M：内存，q：退出）
 htop                     # 交互式进程查看（F3：搜索，F6：排序，F10：退出）
 kill PID                 # 请求终止进程（将 PID 替换为进程编号）
 kill -9 PID              # 仅在普通 kill 无效时强制终止
 ```
+
+将 `PID` 替换为具体进程编号（例如从 `nvidia-smi` 或 `top` 中看到的编号）。`-ww` 用于避免长参数被截断；若只需输出命令行本身，可用 `ps -ww -p PID -o args=`，在 Linux 上也可用 `tr '\0' ' ' < /proc/PID/cmdline; echo`。
 
 在 `top` 中使用大写 `P` 或 `M`（Shift+p / Shift+m）。在 `htop` 中用方向键选择进程，按 `F9` 打开发送信号菜单。`htop` 可能需要额外安装。
 

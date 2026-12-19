@@ -6,7 +6,7 @@ permalink: /posts/command-line/
 redirect_from:
   - /wiki/command-line/
 date: 2026-10-28 00:00:00 +0800
-updated: 2026-11-07
+updated: 2026-12-19
 tags: [Tools]
 lang: en
 translation_key: command-line
@@ -77,12 +77,15 @@ tail -f train.log        # Follow a log file (Ctrl+C to stop)
 
 ```bash
 ps -u "$USER" -f         # List your processes and their PIDs
+ps -ww -fp PID           # Show the user and full command line for a PID
 pgrep -af 'train.py'     # Find processes matching the script name
 top                      # Monitor processes (P: CPU, M: memory, q: quit)
 htop                     # Interactive monitor (F3: search, F6: sort, F10: quit)
 kill PID                 # Request termination (replace PID with the process ID)
 kill -9 PID              # Force termination only if normal kill does not work
 ```
+
+Replace `PID` with the process ID (for example, from `nvidia-smi` or `top`). `-ww` prevents long arguments from being truncated; use `ps -ww -p PID -o args=` to print only the command line, or `tr '\0' ' ' < /proc/PID/cmdline; echo` on Linux.
 
 In `top`, use uppercase `P` or `M` (Shift+p / Shift+m). In `htop`, use the arrow keys to select a process; `F9` opens the signal menu. `htop` may need to be installed first.
 
