@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rednote Creator Follower Auto-Sync (0917Ray)
 // @namespace    https://0917ray.github.io/
-// @version      1.1.0
+// @version      1.2.0
 // @description  Read exact follower count from Xiaohongshu Creator Center and auto-sync to GitHub Pages via workflow_dispatch.
 // @author       0917Ray
 // @match        https://creator.xiaohongshu.com/*
@@ -24,6 +24,7 @@
   const GITHUB_REPO = "0917Ray.github.io";
   const WORKFLOW_FILE = "rednote_sync.yml";
   const TARGET_BRANCH = "main";
+  const OWNER_XHS_USER_ID = "65a933cf00000000070062a9";
   const LIVE_CSV_URL = `https://testingcf.jsdelivr.net/gh/${GITHUB_OWNER}/${GITHUB_REPO}@${TARGET_BRANCH}/backup/rednote-followers-latest.csv`;
 
   const STORAGE_KEYS = {
@@ -38,6 +39,8 @@
 
   let detectedFollowers = null;
   let detectedVia = "";
+  let lockedHighConfidence = false;
+  let baselineFollowers = null;
   let syncInFlight = false;
   let pillEl = null;
   let statusTextEl = null;
@@ -83,7 +86,13 @@
   }
 
   function isValidFollowerCount(n) {
-    return Number.isInteger(n) && n >= getMinFollowers() && n <= 100000000;
+    if (!Number.isInteger(n) || n < getMinFollowers() || n > 100000000) return false;
+    if (baselineFollowers && baselineFollowers > 0) {
+      const low = Math.floor(baselineFollowers * 0.75);
+      const high = Math.max(Math.ceil(baselineFollowers * 1.5), baselineFollowers + 2000);
+      if (n < low || n > high) return false;
+    }
+    return true;
   }
 
   /* --------------------------------------------------------------------------
@@ -116,14 +125,25 @@
     if (!node || typeof node !== "object" || depth > 7) return null;
 
     if (Array.isArray(node)) {
+      // Never scan large feed arrays of other creators/notes (> 5 items) unless an item matches OWNER_XHS_USER_ID
       for (const item of node) {
+        if (node.length > 5 && item && typeof item === "object") {
+          const uid = item.user_id || item.userId || item.id || "";
+          if (uid && String(uid) !== OWNER_XHS_USER_ID) continue;
+        }
         const found = extractFollowersFromObject(item, depth + 1);
         if (found !== null) return found;
       }
       return null;
     }
 
-    // 1. Direct named fields (e.g. fans_count: 3205)
+    // Reject objects explicitly belonging to ANOTHER Xiaohongshu user (e.g. inspiration / recommended creators)
+    const objUid = node.user_id || node.userId || node.author_id || node.authorId || "";
+    if (objUid && typeof objUid === "string" && /^[0-9a-f]{24}$/i.test(objUid) && objUid !== OWNER_XHS_USER_ID) {
+      return null;
+    }
+
+    // 1. Direct named fields (e.g. fans_count: 3210)
     for (const key of Object.keys(node)) {
       if (DIRECT_FOLLOWER_KEYS.has(key)) {
         const parsed = parseExactInt(node[key]);
@@ -137,9 +157,9 @@
       if (isValidFollowerCount(parsed)) return parsed;
     }
 
-    // 3. Label-value metric card structure: { title/name/label: "粉丝数"|"总粉丝", count/value/num: 3205 }
+    // 3. Label-value metric card structure: { title/name/label: "粉丝数"|"总粉丝", count/value/num: 3210 }
     const labelVal = node.title || node.name || node.label || node.desc;
-    if (typeof labelVal === "string" && /^(粉丝数|总粉丝|粉丝总量|粉丝)$/.test(labelVal.trim())) {
+    if (typeof labelVal === "string" && /^(粉丝数|总粉丝|粉丝总量)$/.test(labelVal.trim())) {
       for (const valKey of ["count", "value", "num", "total"]) {
         if (valKey in node) {
           const parsed = parseExactInt(node[valKey]);
@@ -149,6 +169,10 @@
     }
 
     for (const key of Object.keys(node)) {
+      // Skip feed / inspiration / note lists inside composite home responses
+      if (/^(notes|note_list|noteList|inspirations?|recommend|hot_list|hotList|items|feeds|ranking)$/i.test(key)) {
+        continue;
+      }
       const child = node[key];
       if (child && typeof child === "object") {
         const found = extractFollowersFromObject(child, depth + 1);
@@ -159,13 +183,19 @@
   }
 
   function handleCandidatePayload(url, data, sourceTag) {
-    if (!data || typeof data !== "object") return;
-    // Ignore unrelated note-list / comment endpoints
-    if (/comment|danmaku|material|music|topic/i.test(url)) return;
+    if (lockedHighConfidence || !data || typeof data !== "object") return;
+    // Whitelist ONLY self-profile / creator-home overview endpoints; ignore inspiration/note/feed lists
+    if (/comment|danmaku|material|music|topic|inspir|recommend|note|feed|search|rank|hot|trend|activity/i.test(url)) {
+      return;
+    }
+    if (!/personal_info|user\/info|user_info|creator\/home|account\/info|self/i.test(url)) {
+      return;
+    }
 
     const count = extractFollowersFromObject(data);
     if (count !== null) {
-      onFollowersDetected(count, sourceTag);
+      lockedHighConfidence = true;
+      onFollowersDetected(count, `${sourceTag}:${url.split("?")[0].slice(-28)}`);
     }
   }
 
@@ -240,7 +270,7 @@
     }
     if (!document.body) return;
 
-    // Strategy A: Leaf label ("粉丝" / "粉丝数" / "总粉丝") paired with sibling integer node
+    // Strategy A: Exact metric pair or flat stats bar (e.g. "128 关注  3210 粉丝  31531 获赞与收藏")
     const allEls = document.querySelectorAll("span, div, p, dt, dd, strong, b, em, a, li");
     for (const el of allEls) {
       if (el.children.length > 0) continue;
@@ -249,29 +279,64 @@
 
       const parent = el.parentElement;
       if (!parent) continue;
-      for (const sib of parent.children) {
-        if (sib === el) continue;
-        const sibTxt = (sib.textContent || "").replace(/\s+/g, " ").trim();
-        if (/^[0-9]{1,3}(?:,[0-9]{3})+$|^[0-9]{3,9}$/.test(sibTxt)) {
-          const parsed = parseExactInt(sibTxt);
-          if (isValidFollowerCount(parsed)) {
-            onFollowersDetected(parsed, "dom-sibling");
-            return;
-          }
+
+      const isExactNumNode = (node) => {
+        if (!node) return null;
+        const t = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (!/^[0-9]{1,3}(?:,[0-9]{3})+$|^[0-9]{3,9}$/.test(t)) return null;
+        const n = parseExactInt(t);
+        return isValidFollowerCount(n) ? n : null;
+      };
+
+      // Case A1: Dedicated 2-element wrapper (<div><span>3210</span><span>粉丝</span></div> or reversed)
+      if (parent.children.length === 2) {
+        const other = parent.children[0] === el ? parent.children[1] : parent.children[0];
+        const n = isExactNumNode(other);
+        if (n !== null) {
+          onFollowersDetected(n, "dom-pair");
+          return;
+        }
+      }
+
+      // Case A2: Flat multi-metric row (<span>128</span><span>关注</span><span>3210</span><span>粉丝</span><span>31531</span><span>获赞与收藏</span>)
+      // Check previous sibling FIRST because profile bars put the number before "粉丝", while next sibling is "获赞与收藏"'s number!
+      const prevNum = isExactNumNode(el.previousElementSibling);
+      if (prevNum !== null) {
+        onFollowersDetected(prevNum, "dom-prev-sibling");
+        return;
+      }
+
+      // Only accept nextElementSibling if the element after it is NOT another metric label like "获赞与收藏"
+      const nextEl = el.nextElementSibling;
+      const afterNextTxt = nextEl && nextEl.nextElementSibling ? (nextEl.nextElementSibling.textContent || "").trim() : "";
+      if (!/^(获赞|收藏|获赞与收藏|赞藏|阅读|曝光|播放)/.test(afterNextTxt)) {
+        const nextNum = isExactNumNode(nextEl);
+        if (nextNum !== null) {
+          onFollowersDetected(nextNum, "dom-next-sibling");
+          return;
         }
       }
     }
 
-    // Strategy B: Compact block text matching "3,205 粉丝" or "粉丝数 3,205" (ignoring rounded 万 values)
+    // Strategy B: Compact text block matching
+    // IMPORTANT: In "128 关注 3210 粉丝 31531 获赞与收藏", 3210 precedes "粉丝" while 31531 belongs to "获赞与收藏"!
+    // Therefore:
+    //   1. Match "<number> 粉丝" FIRST.
+    //   2. Only match "粉丝数/总粉丝 <number>" for explicit card titles (NOT bare "粉丝 <number> 获赞...").
     for (const el of allEls) {
       if (el.children.length > 8) continue;
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (!txt || txt.length > 120) continue;
+      if (!txt || txt.length > 140) continue;
       if (/新增粉丝|净增粉丝|取消关注/.test(txt)) continue;
 
-      let m = txt.match(/(?:粉丝数|总粉丝|粉丝)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?![.\d万wWkK%])/);
+      let m = txt.match(/(?:^|[^\d,])(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)(?![\d,])/);
       if (!m) {
-        m = txt.match(/(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)/);
+        m = txt.match(/(?:粉丝数|总粉丝|粉丝总量)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?![.\d万wWkK%])/);
+      }
+      if (!m) {
+        // Bare "粉丝: 3210" only when NOT followed by another metric label like "获赞"
+        const mBare = txt.match(/粉丝\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?!\s*(?:获赞|收藏|赞藏|关注))/);
+        if (mBare) m = mBare;
       }
       if (m) {
         const parsed = parseExactInt(m[1]);
@@ -295,6 +360,34 @@
         ontimeout: () => reject(new Error("Request timed out"))
       });
     });
+  }
+
+  async function loadBaselineFromCsv() {
+    try {
+      const res = await gmRequest({
+        method: "GET",
+        url: `${LIVE_CSV_URL}?_t=${Math.floor(Date.now() / 60000)}`,
+        timeout: 5000
+      });
+      if (res.status >= 200 && res.status < 300 && res.responseText) {
+        const lines = res.responseText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => /^\d{4}\/\d{2}\/\d{2},\d+$/.test(l));
+        if (lines.length) {
+          const lastVal = parseInt(lines[lines.length - 1].split(",")[1], 10);
+          if (Number.isFinite(lastVal) && lastVal > 0) {
+            baselineFollowers = lastVal;
+            // Re-validate if an out-of-range value was detected before baseline arrived
+            if (detectedFollowers !== null && !isValidFollowerCount(detectedFollowers)) {
+              detectedFollowers = null;
+              lockedHighConfidence = false;
+              scanInitialStateAndDom();
+            }
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   async function isAlreadyOnLiveCsv(dateStr, count) {
@@ -396,10 +489,17 @@
   }
 
   function onFollowersDetected(count, sourceTag) {
+    if (!isValidFollowerCount(count)) return;
+    if (detectedFollowers !== null && lockedHighConfidence && !sourceTag.startsWith("manual")) {
+      return;
+    }
     const isFirst = detectedFollowers === null;
     const changed = detectedFollowers !== count;
     detectedFollowers = count;
     detectedVia = sourceTag;
+    if (statusTextEl) {
+      statusTextEl.title = `识别来源: ${sourceTag} · 点击打开 Token 设置`;
+    }
 
     if (isFirst || changed) {
       dispatchToGitHub(count, false);
@@ -545,7 +645,9 @@
       updatePillUI("⚠️ 登录态已过期，请扫码登录创作者中心", "#971B49");
       return;
     }
-    scanInitialStateAndDom();
+    loadBaselineFromCsv().finally(() => {
+      scanInitialStateAndDom();
+    });
     let attempts = 0;
     const timer = setInterval(() => {
       attempts += 1;

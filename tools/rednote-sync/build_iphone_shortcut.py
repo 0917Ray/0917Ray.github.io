@@ -96,8 +96,9 @@ def build_workflow_plist() -> dict:
     uuid_json_body = new_uuid()
     uuid_dispatch = new_uuid()
 
-    # Regex handles Creator Center ("粉丝数 3,205", "总粉丝 3205") and Profile ("3,205 粉丝")
-    ocr_regex = r"(?:(?:粉丝数|总粉丝|粉丝)[\s:：]*(\d{1,3}(?:,\d{3})+|\d{3,9})|(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝))"
+    # Regex prioritizes "<num> 粉丝" BEFORE "粉丝数 <num>" so "128 关注 3210 粉丝 31531 获赞与收藏"
+    # always matches "3210 粉丝" instead of bridging "粉丝 31531"!
+    ocr_regex = r"(?:(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)|(?:粉丝数|总粉丝|粉丝总量)[\s:：]*(\d{1,3}(?:,\d{3})+|\d{3,9}))"
 
     actions = [
         {

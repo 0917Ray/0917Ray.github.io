@@ -299,8 +299,8 @@ def main() -> int:
         ref_count = records[prior_dates[-1]] if prior_dates else (records[sorted(records.keys())[-1]] if records else 0)
 
         if ref_count > 0 and not args.force:
-            lower_bound = int(ref_count * 0.6)
-            upper_bound = max(int(ref_count * 3.0), ref_count + 50_000)
+            lower_bound = int(ref_count * 0.75)
+            upper_bound = max(int(ref_count * 1.5), ref_count + 2_000)
             if new_count < lower_bound or new_count > upper_bound:
                 print(
                     f"Error: Refusing suspicious follower change {ref_count:,} -> {new_count:,} on {target_date}. "
