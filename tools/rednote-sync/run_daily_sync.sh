@@ -7,7 +7,7 @@ set -euo pipefail
 FORCE=0
 BROWSER_APP="${REDNOTE_SYNC_BROWSER:-}"
 CREATOR_URL="https://creator.xiaohongshu.com/new/home?autosync=1"
-LIVE_CSV_URL="https://testingcf.jsdelivr.net/gh/0917Ray/0917Ray.github.io@main/backup/rednote-followers-latest.csv"
+LIVE_CSV_API_URL="https://api.github.com/repos/0917Ray/0917Ray.github.io/contents/backup/rednote-followers-latest.csv?ref=main"
 FALLBACK_CSV_URL="https://0917ray.github.io/backup/rednote-followers-latest.csv"
 
 while [[ $# -gt 0 ]]; do
@@ -30,7 +30,7 @@ TODAY="$(TZ=Asia/Shanghai date '+%Y/%m/%d')"
 NOW_LOG="$(date '+%Y-%m-%d %H:%M:%S')"
 
 if [[ "$FORCE" -eq 0 ]] && command -v curl >/dev/null 2>&1; then
-  csv_content="$(curl -fsSL --connect-timeout 5 --max-time 10 "${LIVE_CSV_URL}?_t=$(date +%s)" 2>/dev/null || \
+  csv_content="$(curl -fsSL --connect-timeout 5 --max-time 10 -H "Accept: application/vnd.github.raw+json" "${LIVE_CSV_API_URL}&_t=$(date +%s)" 2>/dev/null || \
                  curl -fsSL --connect-timeout 5 --max-time 10 "${FALLBACK_CSV_URL}?_t=$(date +%s)" 2>/dev/null || true)"
   if [[ -n "$csv_content" ]] && printf '%s\n' "$csv_content" | grep -qE "^${TODAY},[0-9]+"; then
     echo "[${NOW_LOG}] [SKIP] ${TODAY} is already recorded in remote CSV."

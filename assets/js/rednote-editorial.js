@@ -116,13 +116,13 @@
   };
 
   const SAME_ORIGIN_CSV_URL = window.REDNOTE_FALLBACK_CSV || "/backup/rednote-followers-latest.csv";
-  const GITHUB_MAIN_CDN_URL =
-    "https://testingcf.jsdelivr.net/gh/0917Ray/0917Ray.github.io@main/backup/rednote-followers-latest.csv";
+  const GITHUB_MAIN_API_URL =
+    "https://api.github.com/repos/0917Ray/0917Ray.github.io/contents/backup/rednote-followers-latest.csv?ref=main";
   const SHEET_CSV_URL =
     "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUX3jbmcxIjz_VyFAy33PJzbYPVKPVXIEOSMdoy7bqRPOl-y1n-lZe8pkZ55WYwkQaqGEAQ0D_idrc/pub?output=csv";
   const DATA_SOURCES = [
     { url: SAME_ORIGIN_CSV_URL, name: "snapshot", timeout: 4000 },
-    { url: GITHUB_MAIN_CDN_URL, name: "live", timeout: 4500 },
+    { url: GITHUB_MAIN_API_URL, name: "live", timeout: 4500, headers: { Accept: "application/vnd.github.raw+json" } },
     { url: SHEET_CSV_URL, name: "live", timeout: 5000 }
   ];
 
@@ -859,6 +859,7 @@
       const bustUrl = source.name === "live" ? source.url + sep + "_t=" + Math.floor(Date.now() / 60000) : source.url;
       const res = await fetch(bustUrl, {
         cache: "no-store",
+        headers: source.headers || undefined,
         signal: controller ? controller.signal : undefined
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -925,7 +926,12 @@
 
   async function refreshFromLiveBranchIfNewer() {
     try {
-      const liveLoaded = await fetchSingleSource({ url: GITHUB_MAIN_CDN_URL, name: "live", timeout: 4500 });
+      const liveLoaded = await fetchSingleSource({
+        url: GITHUB_MAIN_API_URL,
+        name: "live",
+        timeout: 4500,
+        headers: { Accept: "application/vnd.github.raw+json" }
+      });
       const liveRows = parseFollowerRows(parseCsv(liveLoaded.text));
       if (!liveRows.length) return;
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rednote Creator Follower Auto-Sync (0917Ray)
 // @namespace    https://0917ray.github.io/
-// @version      1.4.0
+// @version      1.4.1
 // @description  Read exact follower count from Xiaohongshu Creator Center, let you review or manually correct it, then push to GitHub Pages.
 // @author       0917Ray
 // @match        https://creator.xiaohongshu.com/*
@@ -13,8 +13,8 @@
 // @grant        unsafeWindow
 // @grant        window.close
 // @connect      api.github.com
-// @connect      testingcf.jsdelivr.net
 // @connect      0917ray.github.io
+// @connect      raw.githubusercontent.com
 // ==/UserScript==
 
 (function () {
@@ -25,7 +25,8 @@
   const WORKFLOW_FILE = "rednote_sync.yml";
   const TARGET_BRANCH = "main";
   const OWNER_XHS_USER_ID = "65a933cf00000000070062a9";
-  const LIVE_CSV_URL = `https://testingcf.jsdelivr.net/gh/${GITHUB_OWNER}/${GITHUB_REPO}@${TARGET_BRANCH}/backup/rednote-followers-latest.csv`;
+  const LIVE_CSV_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/backup/rednote-followers-latest.csv?ref=${TARGET_BRANCH}`;
+  const FALLBACK_PAGES_CSV_URL = "https://0917ray.github.io/backup/rednote-followers-latest.csv";
 
   const STORAGE_KEYS = {
     token: "gh_fine_grained_pat",
@@ -536,15 +537,45 @@
     });
   }
 
-  async function loadBaselineFromCsv() {
+  async function fetchRealTimeCsvText() {
+    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
+    const apiHeaders = {
+      Accept: "application/vnd.github.raw+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Cache-Control": "no-cache"
+    };
+    if (token) {
+      apiHeaders.Authorization = `Bearer ${token}`;
+    }
+
     try {
       const res = await gmRequest({
         method: "GET",
-        url: `${LIVE_CSV_URL}?_t=${Date.now()}`,
+        url: `${LIVE_CSV_API_URL}&_t=${Date.now()}`,
+        headers: apiHeaders,
         timeout: 6000
       });
-      if (res.status >= 200 && res.status < 300 && res.responseText) {
-        const lines = res.responseText
+      if (res.status >= 200 && res.status < 300 && res.responseText && res.responseText.includes("date,count")) {
+        return res.responseText;
+      }
+    } catch (e) {}
+
+    const resFallback = await gmRequest({
+      method: "GET",
+      url: `${FALLBACK_PAGES_CSV_URL}?_t=${Date.now()}`,
+      timeout: 6000
+    });
+    if (resFallback.status >= 200 && resFallback.status < 300 && resFallback.responseText) {
+      return resFallback.responseText;
+    }
+    return "";
+  }
+
+  async function loadBaselineFromCsv() {
+    try {
+      const csvText = await fetchRealTimeCsvText();
+      if (csvText) {
+        const lines = csvText
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter((l) => /^\d{4}\/\d{2}\/\d{2},\d+$/.test(l));
