@@ -1,0 +1,80 @@
+name: Rednote Follower Auto Sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      followers:
+        description: "Exact follower count (e.g. 3205)"
+        required: true
+        type: string
+      date:
+        description: "Date in YYYY/MM/DD (leave empty for today in UTC+8)"
+        required: false
+        default: ""
+        type: string
+      source:
+        description: "Trigger source (mac-creator-center / iphone-shortcut / manual)"
+        required: false
+        default: "manual"
+        type: string
+      force:
+        description: "Bypass sudden jump/drop sanity check"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rednote-followers-sync
+  cancel-in-progress: false
+
+jobs:
+  update_followers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # If REDNOTE_PUSH_TOKEN secret is set, pushing also triggers native GitHub Pages rebuild;
+          # otherwise falls back to GITHUB_TOKEN (live data still updates immediately via jsDelivr @main).
+          token: ${{ secrets.REDNOTE_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Update follower CSV and static metrics
+        env:
+          INPUT_FOLLOWERS: ${{ inputs.followers }}
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_SOURCE: ${{ inputs.source }}
+          INPUT_FORCE: ${{ inputs.force }}
+          LARK_WEBHOOK_URL: ${{ secrets.LARK_WEBHOOK_URL }}
+          LARK_SECRET: ${{ secrets.LARK_SECRET }}
+        run: |
+          args=(--followers "$INPUT_FOLLOWERS" --source "$INPUT_SOURCE" --notify-lark)
+          if [ -n "$INPUT_DATE" ]; then
+            args+=(--date "$INPUT_DATE")
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          python3 scripts/update_rednote_followers.py "${args[@]}"
+
+      - name: Commit, push, and purge CDN cache if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain backup/rednote-followers-latest.csv _pages/rednote.html)" ]; then
+            git add backup/rednote-followers-latest.csv _pages/rednote.html
+            latest_line="$(tail -n 1 backup/rednote-followers-latest.csv)"
+            git commit -m "chore(rednote): sync followers (${latest_line})"
+            git pull --rebase origin main
+            git push origin HEAD:main
+            curl -fsSL "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/backup/rednote-followers-latest.csv" || true
+          else
+            echo "Follower count unchanged; skipping commit."
+          fi

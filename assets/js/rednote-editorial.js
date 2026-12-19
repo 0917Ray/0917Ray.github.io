@@ -34,8 +34,8 @@
       kpiRate: "7-Day Avg Rate",
       kpiDays: "Days Tracked",
       loadingStatus: "Loading Rednote follower data...",
-      sourceLive: "Live Google Sheet",
-      sourceSnapshot: "Local CSV Snapshot",
+      sourceLive: "GitHub Auto-Sync",
+      sourceSnapshot: "Same-Origin Snapshot",
       loadedStatus: function (date, days, src) {
         return "Last updated: " + date + " · " + days + " days tracked · " + src;
       },
@@ -87,8 +87,8 @@
       kpiRate: "近 7 日均增速",
       kpiDays: "累计记录天数",
       loadingStatus: "正在加载小红书粉丝数据...",
-      sourceLive: "Google Sheet 实时表",
-      sourceSnapshot: "本地备份快照",
+      sourceLive: "GitHub 自动同步源",
+      sourceSnapshot: "本站同源快照",
       loadedStatus: function (date, days, src) {
         return "最近更新：" + date + " · 累计记录 " + days + " 天 · " + src;
       },
@@ -115,15 +115,18 @@
     }
   };
 
+  const SAME_ORIGIN_CSV_URL = window.REDNOTE_FALLBACK_CSV || "/backup/rednote-followers-latest.csv";
+  const GITHUB_MAIN_CDN_URL =
+    "https://testingcf.jsdelivr.net/gh/0917Ray/0917Ray.github.io@main/backup/rednote-followers-latest.csv";
   const SHEET_CSV_URL =
     "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUX3jbmcxIjz_VyFAy33PJzbYPVKPVXIEOSMdoy7bqRPOl-y1n-lZe8pkZ55WYwkQaqGEAQ0D_idrc/pub?output=csv";
-  const FALLBACK_CSV_URL = window.REDNOTE_FALLBACK_CSV || "/backup/rednote-followers-latest.csv";
   const DATA_SOURCES = [
-    { url: SHEET_CSV_URL, name: "live" },
-    { url: FALLBACK_CSV_URL, name: "snapshot" }
+    { url: SAME_ORIGIN_CSV_URL, name: "snapshot", timeout: 4000 },
+    { url: GITHUB_MAIN_CDN_URL, name: "live", timeout: 4500 },
+    { url: SHEET_CSV_URL, name: "live", timeout: 5000 }
   ];
 
-  const REQUEST_TIMEOUT = 8000;
+  const REQUEST_TIMEOUT = 4500;
   const LINE_ANIM_MS = 820;
   const MILESTONE_DELAY_MS = 140;
   const MILESTONE_ANIM_MS = 1200;
@@ -846,28 +849,103 @@
     });
   }
 
+  async function fetchSingleSource(source) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeoutMs = source.timeout || REQUEST_TIMEOUT;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const sep = source.url.indexOf("?") === -1 ? "?" : "&";
+      const bustUrl = source.name === "live" ? source.url + sep + "_t=" + Math.floor(Date.now() / 60000) : source.url;
+      const res = await fetch(bustUrl, {
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const text = await res.text();
+      if (!text.trim()) throw new Error("Empty CSV");
+      return { text, source: source.name };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function fetchCsvData() {
     let lastErr;
     for (const source of DATA_SOURCES) {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT) : null;
-
       try {
-        const res = await fetch(source.url, {
-          cache: "no-store",
-          signal: controller ? controller.signal : undefined
-        });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const text = await res.text();
-        if (!text.trim()) throw new Error("Empty CSV");
-        return { text, source: source.name };
+        return await fetchSingleSource(source);
       } catch (err) {
         lastErr = err;
-      } finally {
-        if (timer) clearTimeout(timer);
       }
     }
     throw lastErr || new Error("No Rednote CSV source reachable");
+  }
+
+  function applyParsedRows(text, sourceKind, animateChart) {
+    const rows = parseCsv(text);
+    const parsed = parseFollowerRows(rows);
+    if (!parsed.length) return false;
+
+    rawCsvText = text;
+    state.sourceKind = sourceKind;
+    labels = parsed.map((r) => r.date);
+    totalData = parsed.map((r) => r.count);
+    dailyData = [0];
+    rateData = [0];
+
+    for (let i = 1; i < totalData.length; i++) {
+      const diff = totalData[i] - totalData[i - 1];
+      dailyData.push(diff);
+      rateData.push(totalData[i - 1] ? parseFloat(((diff / totalData[i - 1]) * 100).toFixed(2)) : 0);
+    }
+
+    milestones = buildMilestones(totalData, labels);
+    availableYears = Array.from(new Set(labels.map(getYearFromLabel).filter(Boolean)));
+
+    state.dataLoaded = true;
+    downloadBtn.disabled = false;
+
+    renderFilterAxes();
+    renderMetricsLedger();
+    renderMilestonesList();
+    renderStatusLine();
+
+    if (typeof window.Chart !== "function") {
+      const dict = t();
+      const srcLabel = state.sourceKind === "live" ? dict.sourceLive : dict.sourceSnapshot;
+      state.errorMsg = dict.chartLibError(srcLabel);
+      renderStatusLine();
+      return true;
+    }
+
+    drawChart(animateChart);
+    return true;
+  }
+
+  async function refreshFromLiveBranchIfNewer() {
+    try {
+      const liveLoaded = await fetchSingleSource({ url: GITHUB_MAIN_CDN_URL, name: "live", timeout: 4500 });
+      const liveRows = parseFollowerRows(parseCsv(liveLoaded.text));
+      if (!liveRows.length) return;
+
+      const curLastDate = labels[labels.length - 1] || "";
+      const curLastCount = totalData[totalData.length - 1];
+      const nextLast = liveRows[liveRows.length - 1];
+
+      if (
+        liveRows.length > labels.length ||
+        nextLast.date > curLastDate ||
+        (nextLast.date === curLastDate && nextLast.count !== curLastCount)
+      ) {
+        applyParsedRows(liveLoaded.text, "live", false);
+      } else if (state.sourceKind !== "live") {
+        state.sourceKind = "live";
+        renderStatusLine();
+      }
+    } catch (e) {
+      // Keep fast same-origin snapshot silently if CDN check fails.
+    }
   }
 
   async function loadData() {
@@ -878,44 +956,12 @@
 
     try {
       const loaded = await fetchCsvData();
-      rawCsvText = loaded.text;
-      state.sourceKind = loaded.source;
-
-      const rows = parseCsv(rawCsvText);
-      const parsed = parseFollowerRows(rows);
-      if (!parsed.length) throw new Error("No valid date/count rows");
-
-      labels = parsed.map((r) => r.date);
-      totalData = parsed.map((r) => r.count);
-      dailyData = [0];
-      rateData = [0];
-
-      for (let i = 1; i < totalData.length; i++) {
-        const diff = totalData[i] - totalData[i - 1];
-        dailyData.push(diff);
-        rateData.push(totalData[i - 1] ? parseFloat(((diff / totalData[i - 1]) * 100).toFixed(2)) : 0);
+      if (!applyParsedRows(loaded.text, loaded.source, true)) {
+        throw new Error("No valid date/count rows");
       }
-
-      milestones = buildMilestones(totalData, labels);
-      availableYears = Array.from(new Set(labels.map(getYearFromLabel).filter(Boolean)));
-
-      state.dataLoaded = true;
-      downloadBtn.disabled = false;
-
-      renderFilterAxes();
-      renderMetricsLedger();
-      renderMilestonesList();
-      renderStatusLine();
-
-      if (typeof window.Chart !== "function") {
-        const dict = t();
-        const srcLabel = state.sourceKind === "live" ? dict.sourceLive : dict.sourceSnapshot;
-        state.errorMsg = dict.chartLibError(srcLabel);
-        renderStatusLine();
-        return;
+      if (loaded.source === "snapshot") {
+        refreshFromLiveBranchIfNewer();
       }
-
-      drawChart(true);
     } catch (err) {
       state.errorMsg = t().loadError(err && err.message ? err.message : "Unknown error");
       renderStatusLine();

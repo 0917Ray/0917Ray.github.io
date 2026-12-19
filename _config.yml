@@ -70,6 +70,9 @@ include:
   - files
 exclude:
   - docs
+  - scripts
+  - tools
+  - backup_rednote_sheet.sh
   - google_scholar_crawler
   - _pages/about/about-me.md
   - _pages/about/educations.md
