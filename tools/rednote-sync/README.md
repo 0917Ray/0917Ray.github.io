@@ -41,8 +41,11 @@ GITHUB_PAT="你的github_pat_xxx" bash "tools/rednote-sync/push_count.sh" 3205
      `https://raw.githubusercontent.com/0917Ray/0917Ray.github.io/main/tools/rednote-sync/rednote-creator-sync.user.js`
    - *（若手动粘贴，请务必先 `Cmd + A` 全选删空编辑器里自带的默认 `// ==UserScript==` 模板，再粘贴 [`rednote-creator-sync.user.js`](./rednote-creator-sync.user.js) 保存。）*
 4. 打开或刷新 `https://creator.xiaohongshu.com/new/home`（若未登录先扫码登录一次）：
-   - 页面右下角会出现胶囊按钮 **`📕 检测到粉丝 x,xxx · 点击配置 GitHub Token`**。
-   - 点击它，粘贴第 0 步生成的 `github_pat_...`，脚本会立即自动完成首次推送，并变为 **`📕 粉丝 x,xxx · 已推送 GitHub ✓`**。
+   - 首次配置：点击右下角胶囊 **`📕 识别到粉丝 x,xxx · 点击配置 GitHub Token`** 粘贴第 0 步生成的 `github_pat_...`。
+   - **人工检阅与矫正后再推送**：当检测到今天尚未同步（或粉丝数有新变化）时，右下角会自动弹出 **「📕 Rednote 粉丝数据人工检阅」** 面板（显示前一次记录对比与涨跌变化）：
+     - 若识别无误：直接点击 **`✓ 确认无误，推送更新`**（或按回车）立即推送。
+     - 若识别有误或想补填某一天（如昨天 `2026/12/18`）：直接在输入框里**修改粉丝数或日期**后再点 **`✓ 确认无误，推送更新`**。
+     - 平时也可随时点击右下角胶囊上的 **`检阅/推送`** 按钮手动打开检阅与矫正面板。
 
 ### 2. 开启 macOS `launchd` 每日后台自动定时任务
 在终端运行一键安装脚本（如在 Chrome 中装了 Tampermonkey，建议显式指定 `--browser "Google Chrome"`）：
@@ -56,7 +59,7 @@ bash tools/rednote-sync/install_macos_launchd.sh --browser "Google Chrome"
 - 默认每天 **12:30** 和 **22:30** 各检查一次（若该时间点电脑合盖休眠，macOS 唤醒后会自动补执行）。
 - 每次触发时，[`run_daily_sync.sh`](./run_daily_sync.sh) 会**先用 `curl` 检查线上 CSV 是否已经有今天（`YYYY/MM/DD`）的数据**：
   - 如果今天已经同步过（比如你白天自己打开过创作者中心，或者在手机上已经同步过），脚本 **0.2 秒直接静默退出，连浏览器标签页都不会打开**。
-  - 如果今天还没记录，才会通过 `open -g` **在不抢占当前窗口焦点的后台**打开 `creator.xiaohongshu.com/new/home?autosync=1`，油猴脚本读取精确粉丝数并推送到 GitHub 后 **1.5 秒自动关闭该标签页**。
+  - 如果今天还没记录，会打开 `creator.xiaohongshu.com/new/home?autosync=1` 并弹出右下角 **人工检阅卡片**；你核对（或手动修改）后点击 **`✓ 确认无误，推送更新`**，推送成功后 **1.5 秒自动关闭该标签页**。
 - 常用维护命令：
   ```bash
   # 立即强制测试一次后台打开与自动关闭
@@ -83,7 +86,10 @@ bash tools/rednote-sync/install_macos_launchd.sh --browser "Google Chrome"
 这条快捷指令同时支持**三种触发方式**：
 1. **在小红书「我」或「创作者中心」页一键无感采集（推荐绑定「轻点背面」或「控制中心」）**：
    - iPhone **设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下/三下** → 勾选 **`Rednote-Follower-Sync`**（或将它添加到 iOS 下拉控制中心）。
-   - 当你在小红书「我」页或「创作者中心」（粉丝过万后建议在创作者中心页截屏以获取精确个位数）轻点手机背面：自动截屏 → iOS 本地离线提取文字匹配「粉丝」旁的精确整数 → 自动推送到 GitHub → 顶部横幅提示 `Followers synced to GitHub: 3205`。
+   - 当你在小红书「我」页或「创作者中心」轻点手机背面：自动截屏 → iOS 本地离线提取文字 → **弹出已预填识别结果的确认框**：
+     - 识别正确：直接点一下 **「好」** 即可推送到 GitHub；
+     - 识别有误：直接在弹窗数字键盘上**修改矫正**后再点 **「好」** 推送；
+     - 点 **「取消」** 则放弃本次更新。
 2. **「快捷指令 → 自动化」每日提醒或打开小红书触发**：
    - 在 iPhone「快捷指令」App 底部切到 **自动化 → 右上角 `+`**：
      - 可选 **特定时间（如每晚 22:00）** 或 **App（当打开「小红书」时）** → 执行 `Rednote-Follower-Sync`。

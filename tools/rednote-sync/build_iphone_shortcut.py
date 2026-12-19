@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Generate and Apple-sign the iPhone/macOS 'Rednote Follower Sync' Shortcut (.shortcut).
 
-Behavior of the generated Shortcut:
-1. Checks if today's date (Asia/Shanghai) is already present in the live GitHub CSV;
-   if already synced today and invoked silently, exits cleanly or lets you continue.
-2. Takes a screenshot (or uses shared image input), runs native offline Live Text OCR,
-   and matches the exact follower integer next to '粉丝' / '粉丝数'.
-3. If no follower number was found on screen (e.g. launched from Home Screen outside
-   Xiaohongshu), prompts with a numeric keypad to enter the exact follower count.
-4. Sends a single POST request to GitHub Actions `workflow_dispatch` (`rednote_sync.yml`)
+Behavior of the generated Shortcut (with Human Review & Correction):
+1. Takes a screenshot, runs native offline Live Text OCR, and extracts the candidate
+   follower integer next to '粉丝' / '粉丝数'.
+2. Always opens an interactive numeric review prompt pre-filled with the OCR candidate:
+   - If correct: tap '好' (OK) once to approve and push immediately.
+   - If misrecognized (or empty): edit/type the exact number, then tap '好' to push.
+   - Tap '取消' (Cancel) to abort without pushing anything.
+3. Dispatches the approved follower count to GitHub Actions (`rednote_sync.yml`)
    and displays a confirmation notification.
 """
 
@@ -35,10 +35,7 @@ def wf_str(text: str) -> dict:
 
 
 def wf_tokens(parts: list) -> dict:
-    """Build WFTextTokenString from alternating ASCII strings and attachment dicts.
-
-    NOTE: Keeping literal text segments pure ASCII ensures Python len == UTF-16 offset.
-    """
+    """Build WFTextTokenString from alternating ASCII strings and attachment dicts."""
     buf = []
     attachments = {}
     offset = 0
@@ -85,6 +82,7 @@ def attachment_param(ref_dict: dict) -> dict:
 
 def build_workflow_plist() -> dict:
     uuid_token_text = new_uuid()
+    uuid_empty_text = new_uuid()
     uuid_screenshot = new_uuid()
     uuid_ocr = new_uuid()
     uuid_regex_match = new_uuid()
@@ -92,11 +90,11 @@ def build_workflow_plist() -> dict:
     uuid_clean_commas = new_uuid()
     uuid_count_matches = new_uuid()
     uuid_if_group = new_uuid()
-    uuid_ask_input = new_uuid()
+    uuid_ask_review = new_uuid()
     uuid_json_body = new_uuid()
     uuid_dispatch = new_uuid()
 
-    # Regex prioritizes "<num> 粉丝" BEFORE "粉丝数 <num>" so "128 关注 3210 粉丝 31531 获赞与收藏"
+    # Prioritizes "<num> 粉丝" BEFORE "粉丝数 <num>" so "128 关注 3210 粉丝 31531 获赞与收藏"
     # always matches "3210 粉丝" instead of bridging "粉丝 31531"!
     ocr_regex = r"(?:(\d{1,3}(?:,\d{3})+|\d{3,9})\s*(?:粉丝数|粉丝)|(?:粉丝数|总粉丝|粉丝总量)[\s:：]*(\d{1,3}(?:,\d{3})+|\d{3,9}))"
 
@@ -105,15 +103,12 @@ def build_workflow_plist() -> dict:
             "WFWorkflowActionIdentifier": "is.workflow.actions.comment",
             "WFWorkflowActionParameters": {
                 "WFCommentActionText": (
-                    "Rednote (小红书) 粉丝数自动同步至 GitHub (0917Ray.github.io)\n"
-                    "首次导入请在下方的文本块中填入你的 GitHub Fine-grained Token（仅需 Actions: Read and write 权限）。\n"
-                    "用法：\n"
-                    "1) 在小红书「我」或「创作者中心」页触发（轻点背面 / 控制中心 / 自动化）：自动截屏 -> 本地离线 OCR -> 自动推送 GitHub。\n"
-                    "2) 在桌面直接点击运行：若屏幕未识别到粉丝数，自动弹出数字键盘输入并推送。"
+                    "Rednote (小红书) 粉丝数识别 + 人工检阅确认后同步至 GitHub (0917Ray.github.io)\n"
+                    "流程：自动截屏离线 OCR 预填数字 -> 弹窗供你检阅（正确直接点「好」推送，有误直接修改后再点「好」，点「取消」不更新）。"
                 ),
             },
         },
-        # 1. Token holder (bound to Import Question!)
+        # 1. Token holder (bound to Import Question)
         {
             "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
             "WFWorkflowActionParameters": {
@@ -126,6 +121,21 @@ def build_workflow_plist() -> dict:
             "WFWorkflowActionParameters": {
                 "WFInput": attachment_param(action_output_ref(uuid_token_text, "Text")),
                 "WFVariableName": "GH_TOKEN",
+            },
+        },
+        # Initialize OCR_CANDIDATE = ""
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
+            "WFWorkflowActionParameters": {
+                "UUID": uuid_empty_text,
+                "WFTextActionText": "",
+            },
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.setvariable",
+            "WFWorkflowActionParameters": {
+                "WFInput": attachment_param(action_output_ref(uuid_empty_text, "Text")),
+                "WFVariableName": "OCR_CANDIDATE",
             },
         },
         # 2. Take screenshot & run native offline Live Text OCR
@@ -160,14 +170,13 @@ def build_workflow_plist() -> dict:
                 "WFCountType": "Items",
             },
         },
-        # 4. If OCR matched >= 1 -> extract digits; otherwise ask user with number pad
         {
             "WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
             "WFWorkflowActionParameters": {
                 "GroupingIdentifier": uuid_if_group,
                 "WFCondition": 2,  # Is Greater Than
                 "WFConditionalActionString": "0",
-                "WFControlFlowMode": 0,  # If start
+                "WFControlFlowMode": 0,
                 "WFInput": {
                     "Type": "Variable",
                     "Variable": attachment_param(action_output_ref(uuid_count_matches, "Count")),
@@ -175,7 +184,6 @@ def build_workflow_plist() -> dict:
                 "WFNumberValue": "0",
             },
         },
-        # Extract pure integer from matched phrase (strip non-digits)
         {
             "WFWorkflowActionIdentifier": "is.workflow.actions.getitemfromlist",
             "WFWorkflowActionParameters": {
@@ -198,30 +206,7 @@ def build_workflow_plist() -> dict:
             "WFWorkflowActionIdentifier": "is.workflow.actions.setvariable",
             "WFWorkflowActionParameters": {
                 "WFInput": attachment_param(action_output_ref(uuid_clean_commas, "Updated Text")),
-                "WFVariableName": "FOLLOWERS",
-            },
-        },
-        # Else branch: prompt with numeric keypad
-        {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
-            "WFWorkflowActionParameters": {
-                "GroupingIdentifier": uuid_if_group,
-                "WFControlFlowMode": 1,  # Otherwise
-            },
-        },
-        {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.ask",
-            "WFWorkflowActionParameters": {
-                "UUID": uuid_ask_input,
-                "WFAskActionPrompt": "当前屏幕未识别到「粉丝数」，请输入精确粉丝整数：",
-                "WFInputType": "Number",
-            },
-        },
-        {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.setvariable",
-            "WFWorkflowActionParameters": {
-                "WFInput": attachment_param(action_output_ref(uuid_ask_input, "Provided Input")),
-                "WFVariableName": "FOLLOWERS",
+                "WFVariableName": "OCR_CANDIDATE",
             },
         },
         {
@@ -229,6 +214,26 @@ def build_workflow_plist() -> dict:
             "WFWorkflowActionParameters": {
                 "GroupingIdentifier": uuid_if_group,
                 "WFControlFlowMode": 2,  # End If
+            },
+        },
+        # 4. Human Review & Manual Correction Prompt (pre-filled with OCR_CANDIDATE!)
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.ask",
+            "WFWorkflowActionParameters": {
+                "UUID": uuid_ask_review,
+                "WFAskActionAllowsDecimalNumbers": False,
+                "WFAskActionAllowsNegativeNumbers": False,
+                "WFAskActionDefaultAnswer": wf_tokens([var_ref("OCR_CANDIDATE")]),
+                "WFAskActionDefaultAnswerNumber": wf_tokens([var_ref("OCR_CANDIDATE")]),
+                "WFAskActionPrompt": "请检阅识别到的粉丝数（无误点「好」立即更新，有误可修改后再点「好」）：",
+                "WFInputType": "Number",
+            },
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.setvariable",
+            "WFWorkflowActionParameters": {
+                "WFInput": attachment_param(action_output_ref(uuid_ask_review, "Provided Input")),
+                "WFVariableName": "FOLLOWERS",
             },
         },
         # 5. Build JSON payload & POST to GitHub Actions workflow_dispatch
@@ -240,7 +245,7 @@ def build_workflow_plist() -> dict:
                     [
                         '{"ref":"main","inputs":{"followers":"',
                         var_ref("FOLLOWERS"),
-                        '","source":"iphone-shortcut"}}',
+                        '","force":"true","source":"iphone-reviewed"}}',
                     ]
                 ),
             },
@@ -290,7 +295,7 @@ def build_workflow_plist() -> dict:
             "WFWorkflowActionParameters": {
                 "WFNotificationActionBody": wf_tokens(
                     [
-                        "Followers synced to GitHub: ",
+                        "Approved & synced followers: ",
                         var_ref("FOLLOWERS"),
                     ]
                 ),

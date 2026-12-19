@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Rednote Creator Follower Auto-Sync (0917Ray)
 // @namespace    https://0917ray.github.io/
-// @version      1.3.0
-// @description  Read exact follower count from Xiaohongshu Creator Center and auto-sync to GitHub Pages via workflow_dispatch.
+// @version      1.4.0
+// @description  Read exact follower count from Xiaohongshu Creator Center, let you review or manually correct it, then push to GitHub Pages.
 // @author       0917Ray
 // @match        https://creator.xiaohongshu.com/*
 // @run-at       document-start
@@ -41,12 +41,16 @@
   let detectedVia = "";
   let lockedHighConfidence = false;
   let baselineFollowers = null;
+  let baselineDate = "";
   let liveCsvMap = {};
   let capturedHistoryMap = {};
   let syncInFlight = false;
+  let reviewDismissedForSession = false;
+
   let pillEl = null;
   let statusTextEl = null;
   let backfillBtnEl = null;
+  let reviewCardEl = null;
 
   function getTodayStrUTC8() {
     const now = new Date();
@@ -88,14 +92,42 @@
     return null;
   }
 
-  function isValidFollowerCount(n) {
-    if (!Number.isInteger(n) || n < getMinFollowers() || n > 100000000) return false;
-    if (baselineFollowers && baselineFollowers > 0) {
-      const low = Math.floor(baselineFollowers * 0.75);
-      const high = Math.max(Math.ceil(baselineFollowers * 1.5), baselineFollowers + 2000);
-      if (n < low || n > high) return false;
+  function isValidFollowerCount(n, bypassBaseline = false) {
+    if (!Number.isInteger(n) || n <= 0 || n > 100000000) return false;
+    if (!bypassBaseline) {
+      if (n < getMinFollowers()) return false;
+      if (baselineFollowers && baselineFollowers > 0) {
+        const low = Math.floor(baselineFollowers * 0.75);
+        const high = Math.max(Math.ceil(baselineFollowers * 1.5), baselineFollowers + 2000);
+        if (n < low || n > high) return false;
+      }
     }
     return true;
+  }
+
+  function normalizeUserDate(raw) {
+    const cleaned = String(raw || "").trim();
+    const m = cleaned.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/);
+    if (!m) return null;
+    const yyyy = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    const dd = parseInt(m[3], 10);
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+    return `${yyyy}/${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}`;
+  }
+
+  function getReferenceRecordBeforeOrAt(targetDate) {
+    const dates = Object.keys(liveCsvMap).sort();
+    if (!dates.length) return null;
+    const prior = dates.filter((d) => d < targetDate);
+    const refDate = prior.length ? prior[prior.length - 1] : dates[dates.length - 1];
+    return { date: refDate, count: liveCsvMap[refDate] };
+  }
+
+  function formatSignedDelta(diff) {
+    if (diff > 0) return `+${diff.toLocaleString()}`;
+    if (diff < 0) return `-${Math.abs(diff).toLocaleString()}`;
+    return "0";
   }
 
   /* --------------------------------------------------------------------------
@@ -104,7 +136,6 @@
   function normalizeHistoryDate(raw) {
     if (raw === null || raw === undefined) return null;
 
-    // Unix timestamp in ms or seconds
     if (typeof raw === "number" || (typeof raw === "string" && /^\d{10,13}$/.test(raw.trim()))) {
       const num = Number(raw);
       const ms = num < 1e11 ? num * 1000 : num;
@@ -115,15 +146,15 @@
     }
 
     const s = String(raw).trim();
-    let m = s.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
+    const m = s.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
     if (m) {
       return `${m[1]}/${String(parseInt(m[2], 10)).padStart(2, "0")}/${String(parseInt(m[3], 10)).padStart(2, "0")}`;
     }
-    let m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    const m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/);
     if (m8) {
       return `${m8[1]}/${m8[2]}/${m8[3]}`;
     }
-    let mShort = s.match(/^(\d{1,2})[/\-.](\d{1,2})$/);
+    const mShort = s.match(/^(\d{1,2})[/\-.](\d{1,2})$/);
     if (mShort) {
       const todayParts = getTodayStrUTC8().split("/").map((x) => parseInt(x, 10));
       const mm = parseInt(mShort[1], 10);
@@ -172,7 +203,6 @@
 
       if (Array.isArray(node)) {
         if (node.length >= 5 && node.length <= 120) {
-          // Shape 1: Array of daily point objects
           if (node.every((it) => it && typeof it === "object" && !Array.isArray(it))) {
             for (const valKey of TOTAL_VAL_KEYS) {
               if (/rise|new|add|lose|cancel|inc|delta|net|rate/i.test(valKey)) continue;
@@ -199,7 +229,6 @@
             }
           }
 
-          // Track candidate parallel arrays (Shape 2: ECharts xAxis dates + series values)
           const parsedDates = node.map(normalizeHistoryDate);
           if (parsedDates.every(Boolean)) {
             dateArrays.push(parsedDates);
@@ -225,7 +254,6 @@
 
     walk(root, 0);
 
-    // Pair parallel date & value arrays of matching length
     if (Object.keys(results).length < 5 && dateArrays.length && numArrays.length) {
       for (const dArr of dateArrays) {
         const matchNums = numArrays.find((nArr) => nArr.length === dArr.length);
@@ -287,7 +315,6 @@
     if (!node || typeof node !== "object" || depth > 7) return null;
 
     if (Array.isArray(node)) {
-      // Never scan large feed arrays of other creators/notes (> 5 items) unless an item matches OWNER_XHS_USER_ID
       for (const item of node) {
         if (node.length > 5 && item && typeof item === "object") {
           const uid = item.user_id || item.userId || item.id || "";
@@ -299,13 +326,11 @@
       return null;
     }
 
-    // Reject objects explicitly belonging to ANOTHER Xiaohongshu user (e.g. inspiration / recommended creators)
     const objUid = node.user_id || node.userId || node.author_id || node.authorId || "";
     if (objUid && typeof objUid === "string" && /^[0-9a-f]{24}$/i.test(objUid) && objUid !== OWNER_XHS_USER_ID) {
       return null;
     }
 
-    // 1. Direct named fields (e.g. fans_count: 3210)
     for (const key of Object.keys(node)) {
       if (DIRECT_FOLLOWER_KEYS.has(key)) {
         const parsed = parseExactInt(node[key]);
@@ -313,13 +338,11 @@
       }
     }
 
-    // 2. Profile object with generic `fans` key + user identity fields
     if ("fans" in node && PROFILE_CONTEXT_KEYS.some((k) => k in node)) {
       const parsed = parseExactInt(node.fans);
       if (isValidFollowerCount(parsed)) return parsed;
     }
 
-    // 3. Label-value metric card structure: { title/name/label: "粉丝数"|"总粉丝", count/value/num: 3210 }
     const labelVal = node.title || node.name || node.label || node.desc;
     if (typeof labelVal === "string" && /^(粉丝数|总粉丝|粉丝总量)$/.test(labelVal.trim())) {
       for (const valKey of ["count", "value", "num", "total"]) {
@@ -331,7 +354,6 @@
     }
 
     for (const key of Object.keys(node)) {
-      // Skip feed / inspiration / note lists inside composite home responses
       if (/^(notes|note_list|noteList|inspirations?|recommend|hot_list|hotList|items|feeds|ranking)$/i.test(key)) {
         continue;
       }
@@ -346,7 +368,6 @@
 
   function handleCandidatePayload(url, data, sourceTag) {
     if (lockedHighConfidence || !data || typeof data !== "object") return;
-    // Whitelist ONLY self-profile / creator-home overview endpoints; ignore inspiration/note/feed lists
     if (/comment|danmaku|material|music|topic|inspir|recommend|note|feed|search|rank|hot|trend|activity/i.test(url)) {
       return;
     }
@@ -417,7 +438,6 @@
   function scanInitialStateAndDom() {
     if (detectedFollowers !== null || isLoginPage()) return;
 
-    // Check SSR state objects if present
     for (const stateKey of ["__INITIAL_SSR_STATE__", "__INITIAL_STATE__"]) {
       try {
         if (pageWin[stateKey]) {
@@ -430,13 +450,11 @@
       } catch (e) {}
     }
 
-    // Only scan DOM on Creator Center home / overview routes
     if (!/^\/(new\/home|creator\/home|statistics|$)/i.test(window.location.pathname)) {
       return;
     }
     if (!document.body) return;
 
-    // Strategy A: Exact metric pair or flat stats bar (e.g. "128 关注  3210 粉丝  31531 获赞与收藏")
     const allEls = document.querySelectorAll("span, div, p, dt, dd, strong, b, em, a, li");
     for (const el of allEls) {
       if (el.children.length > 0) continue;
@@ -454,7 +472,6 @@
         return isValidFollowerCount(n) ? n : null;
       };
 
-      // Case A1: Dedicated 2-element wrapper (<div><span>3210</span><span>粉丝</span></div> or reversed)
       if (parent.children.length === 2) {
         const other = parent.children[0] === el ? parent.children[1] : parent.children[0];
         const n = isExactNumNode(other);
@@ -464,15 +481,12 @@
         }
       }
 
-      // Case A2: Flat multi-metric row (<span>128</span><span>关注</span><span>3210</span><span>粉丝</span><span>31531</span><span>获赞与收藏</span>)
-      // Check previous sibling FIRST because profile bars put the number before "粉丝", while next sibling is "获赞与收藏"'s number!
       const prevNum = isExactNumNode(el.previousElementSibling);
       if (prevNum !== null) {
         onFollowersDetected(prevNum, "dom-prev-sibling");
         return;
       }
 
-      // Only accept nextElementSibling if the element after it is NOT another metric label like "获赞与收藏"
       const nextEl = el.nextElementSibling;
       const afterNextTxt = nextEl && nextEl.nextElementSibling ? (nextEl.nextElementSibling.textContent || "").trim() : "";
       if (!/^(获赞|收藏|获赞与收藏|赞藏|阅读|曝光|播放)/.test(afterNextTxt)) {
@@ -484,11 +498,6 @@
       }
     }
 
-    // Strategy B: Compact text block matching
-    // IMPORTANT: In "128 关注 3210 粉丝 31531 获赞与收藏", 3210 precedes "粉丝" while 31531 belongs to "获赞与收藏"!
-    // Therefore:
-    //   1. Match "<number> 粉丝" FIRST.
-    //   2. Only match "粉丝数/总粉丝 <number>" for explicit card titles (NOT bare "粉丝 <number> 获赞...").
     for (const el of allEls) {
       if (el.children.length > 8) continue;
       const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
@@ -500,7 +509,6 @@
         m = txt.match(/(?:粉丝数|总粉丝|粉丝总量)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?![.\d万wWkK%])/);
       }
       if (!m) {
-        // Bare "粉丝: 3210" only when NOT followed by another metric label like "获赞"
         const mBare = txt.match(/粉丝\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,9})(?!\s*(?:获赞|收藏|赞藏|关注))/);
         if (mBare) m = mBare;
       }
@@ -515,7 +523,7 @@
   }
 
   /* --------------------------------------------------------------------------
-   * GitHub workflow_dispatch Integration
+   * GitHub workflow_dispatch Integration & Human Review Flow
    * -------------------------------------------------------------------------- */
   function gmRequest(options) {
     return new Promise((resolve, reject) => {
@@ -532,8 +540,8 @@
     try {
       const res = await gmRequest({
         method: "GET",
-        url: `${LIVE_CSV_URL}?_t=${Math.floor(Date.now() / 60000)}`,
-        timeout: 5000
+        url: `${LIVE_CSV_URL}?_t=${Date.now()}`,
+        timeout: 6000
       });
       if (res.status >= 200 && res.status < 300 && res.responseText) {
         const lines = res.responseText
@@ -547,10 +555,11 @@
         }
         liveCsvMap = nextMap;
         if (lines.length) {
-          const lastVal = parseInt(lines[lines.length - 1].split(",")[1], 10);
+          const [lastD, lastC] = lines[lines.length - 1].split(",");
+          const lastVal = parseInt(lastC, 10);
           if (Number.isFinite(lastVal) && lastVal > 0) {
+            baselineDate = lastD;
             baselineFollowers = lastVal;
-            // Re-validate if an out-of-range value was detected before baseline arrived
             if (detectedFollowers !== null && !isValidFollowerCount(detectedFollowers)) {
               detectedFollowers = null;
               lockedHighConfidence = false;
@@ -563,53 +572,19 @@
     } catch (e) {}
   }
 
-  async function isAlreadyOnLiveCsv(dateStr, count) {
-    try {
-      const res = await gmRequest({
-        method: "GET",
-        url: `${LIVE_CSV_URL}?_t=${Date.now()}`,
-        timeout: 6000
-      });
-      if (res.status >= 200 && res.status < 300 && res.responseText) {
-        const targetLine = `${dateStr},${count}`;
-        const lines = res.responseText.split(/\r?\n/).map((l) => l.trim());
-        return lines.includes(targetLine);
-      }
-    } catch (e) {}
-    return false;
-  }
-
-  async function dispatchToGitHub(count, forceManual = false) {
+  async function pushApprovedSingleRecord(targetDate, count, wasManuallyEdited) {
     if (syncInFlight) return;
     const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
     if (!token) {
-      updatePillUI(`📕 检测到粉丝 ${count.toLocaleString()} · 点击配置 GitHub Token`, "#971B49");
-      return;
-    }
-
-    const todayStr = getTodayStrUTC8();
-    const lastDate = GM_getValue(STORAGE_KEYS.lastSyncDate, "");
-    const lastCount = GM_getValue(STORAGE_KEYS.lastSyncCount, null);
-
-    if (!forceManual && lastDate === todayStr && lastCount === count) {
-      updatePillUI(`📕 粉丝 ${count.toLocaleString()} · 今日已同步 ✓`, "#004E51");
-      maybeCloseAutoSyncTab();
+      openSettingsPrompt();
       return;
     }
 
     syncInFlight = true;
-    updatePillUI(`📕 粉丝 ${count.toLocaleString()} · 正在检查并同步…`, "#004E51");
+    closeReviewCard();
+    updatePillUI(`📕 正在推送 ${targetDate} → ${count.toLocaleString()} 至 GitHub…`, "#004E51");
 
     try {
-      if (!forceManual && (await isAlreadyOnLiveCsv(todayStr, count))) {
-        GM_setValue(STORAGE_KEYS.lastSyncDate, todayStr);
-        GM_setValue(STORAGE_KEYS.lastSyncCount, count);
-        updatePillUI(`📕 粉丝 ${count.toLocaleString()} · 线上已是最新 ✓`, "#004E51");
-        syncInFlight = false;
-        maybeCloseAutoSyncTab();
-        return;
-      }
-
       const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
       const res = await gmRequest({
         method: "POST",
@@ -625,16 +600,21 @@
           ref: TARGET_BRANCH,
           inputs: {
             followers: String(count),
-            date: todayStr,
-            source: isAutoSyncTab() ? "mac-launchd-auto" : "mac-creator-center"
+            date: targetDate,
+            force: wasManuallyEdited ? "true" : "false",
+            source: wasManuallyEdited ? "mac-manual-corrected" : "mac-reviewed-approved"
           }
         })
       });
 
       if (res.status === 204) {
-        GM_setValue(STORAGE_KEYS.lastSyncDate, todayStr);
-        GM_setValue(STORAGE_KEYS.lastSyncCount, count);
-        updatePillUI(`📕 粉丝 ${count.toLocaleString()} · 已推送 GitHub ✓`, "#004E51");
+        liveCsvMap[targetDate] = count;
+        if (targetDate === getTodayStrUTC8()) {
+          GM_setValue(STORAGE_KEYS.lastSyncDate, targetDate);
+          GM_setValue(STORAGE_KEYS.lastSyncCount, count);
+        }
+        detectedFollowers = count;
+        updatePillUI(`📕 粉丝 ${count.toLocaleString()} (${targetDate}) · 已确认并推送 ✓`, "#004E51");
         maybeCloseAutoSyncTab();
       } else {
         let detail = `HTTP ${res.status}`;
@@ -642,7 +622,58 @@
           const errJson = JSON.parse(res.responseText || "{}");
           if (errJson.message) detail += `: ${errJson.message}`;
         } catch (e) {}
-        updatePillUI(`⚠️ 同步失败 (${detail})`, "#971B49");
+        updatePillUI(`⚠️ 推送失败 (${detail})`, "#971B49");
+      }
+    } catch (err) {
+      updatePillUI(`⚠️ 网络错误: ${err && err.message ? err.message : "unknown"}`, "#971B49");
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
+  async function pushApprovedBatchRecords(entries) {
+    if (syncInFlight || !entries.length) return;
+    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
+    if (!token) {
+      openSettingsPrompt();
+      return;
+    }
+
+    const batchStr = entries.map((x) => `${x.date}:${x.count}`).join(",");
+    syncInFlight = true;
+    closeReviewCard();
+    updatePillUI(`📕 正在批量推送已核对的 ${entries.length} 天记录…`, "#004E51");
+
+    try {
+      const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+      const res = await gmRequest({
+        method: "POST",
+        url: apiUrl,
+        timeout: 12000,
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+          "Content-Type": "application/json"
+        },
+        data: JSON.stringify({
+          ref: TARGET_BRANCH,
+          inputs: {
+            batch: batchStr,
+            force: "true",
+            source: "mac-batch-reviewed"
+          }
+        })
+      });
+
+      if (res.status === 204) {
+        for (const item of entries) {
+          liveCsvMap[item.date] = item.count;
+        }
+        refreshBackfillButton();
+        updatePillUI(`✅ 已确认并批量推送 ${entries.length} 天数据至 GitHub ✓`, "#004E51");
+      } else {
+        updatePillUI(`⚠️ 批量推送失败 (HTTP ${res.status})`, "#971B49");
       }
     } catch (err) {
       updatePillUI(`⚠️ 网络错误: ${err && err.message ? err.message : "unknown"}`, "#971B49");
@@ -662,7 +693,7 @@
     const missing = getMissingHistoryEntries();
     if (missing.length > 0) {
       backfillBtnEl.style.display = "inline-block";
-      backfillBtnEl.textContent = `补齐历史 ${missing.length} 天`;
+      backfillBtnEl.textContent = `检阅补齐 ${missing.length} 天`;
       updatePillUI(
         `📕 已捕获总粉丝历史曲线（缺 ${missing.length} 天：${missing[0].date}~${missing[missing.length - 1].date}）`,
         "#971B49"
@@ -672,79 +703,42 @@
     }
   }
 
-  async function dispatchHistoryBackfill() {
-    if (syncInFlight) return;
-    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
-    if (!token) {
-      openSettingsPrompt();
-      return;
-    }
-    const missing = getMissingHistoryEntries();
-    if (!missing.length) {
-      window.alert("当前捕获到的日期在线上 CSV 中已全部存在，无需补齐。");
-      return;
-    }
-    const preview = missing
-      .slice(0, 4)
-      .map((x) => `${x.date}: ${x.count}`)
-      .join(", ");
-    const ok = window.confirm(
-      `即将一键补齐 ${missing.length} 天的历史总粉丝记录到 GitHub：\n` +
-        `区间：${missing[0].date} ~ ${missing[missing.length - 1].date}\n` +
-        `示例：${preview}${missing.length > 4 ? " ..." : ""}\n\n` +
-        `确认立即推送？`
-    );
-    if (!ok) return;
-
-    const batchStr = missing.map((x) => `${x.date}:${x.count}`).join(",");
-    syncInFlight = true;
-    updatePillUI(`📕 正在批量补齐 ${missing.length} 天历史数据…`, "#004E51");
-
-    try {
-      const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
-      const res = await gmRequest({
-        method: "POST",
-        url: apiUrl,
-        timeout: 12000,
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: `Bearer ${token}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "Content-Type": "application/json"
-        },
-        data: JSON.stringify({
-          ref: TARGET_BRANCH,
-          inputs: {
-            batch: batchStr,
-            source: "mac-history-backfill"
-          }
-        })
-      });
-
-      if (res.status === 204) {
-        for (const item of missing) {
-          liveCsvMap[item.date] = item.count;
-        }
-        if (backfillBtnEl) backfillBtnEl.style.display = "none";
-        updatePillUI(`✅ 已推送 ${missing.length} 天历史数据至 GitHub（约 20 秒后生效）`, "#004E51");
-      } else {
-        updatePillUI(`⚠️ 批量补齐失败 (HTTP ${res.status})`, "#971B49");
-      }
-    } catch (err) {
-      updatePillUI(`⚠️ 网络错误: ${err && err.message ? err.message : "unknown"}`, "#971B49");
-    } finally {
-      syncInFlight = false;
-    }
-  }
-
   function maybeCloseAutoSyncTab() {
     if (!isAutoSyncTab()) return;
-    updatePillUI("✅ 今日自动同步完成，即将关闭此标签页…", "#004E51");
+    updatePillUI("✅ 今日已核对同步完成，即将关闭此标签页…", "#004E51");
     setTimeout(() => {
       try {
         window.close();
       } catch (e) {}
     }, 1600);
+  }
+
+  function evaluateDetectedCountForReview(count) {
+    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
+    if (!token) {
+      updatePillUI(`📕 识别到粉丝 ${count.toLocaleString()} · 点击配置 GitHub Token`, "#971B49");
+      return;
+    }
+
+    const todayStr = getTodayStrUTC8();
+    const lastDate = GM_getValue(STORAGE_KEYS.lastSyncDate, "");
+    const lastCount = GM_getValue(STORAGE_KEYS.lastSyncCount, null);
+    const alreadySyncedTodaySameCount =
+      (liveCsvMap[todayStr] === count) || (lastDate === todayStr && lastCount === count);
+
+    if (alreadySyncedTodaySameCount) {
+      GM_setValue(STORAGE_KEYS.lastSyncDate, todayStr);
+      GM_setValue(STORAGE_KEYS.lastSyncCount, count);
+      updatePillUI(`📕 粉丝 ${count.toLocaleString()} · 今日已同步 ✓`, "#004E51");
+      maybeCloseAutoSyncTab();
+      return;
+    }
+
+    // Needs human review & approval before pushing!
+    updatePillUI(`📕 待人工检阅: ${count.toLocaleString()} · 点击检阅/矫正`, "#971B49");
+    if (!reviewDismissedForSession) {
+      openSingleReviewCard(todayStr, count);
+    }
   }
 
   function onFollowersDetected(count, sourceTag) {
@@ -761,8 +755,273 @@
     }
 
     if (isFirst || changed) {
-      dispatchToGitHub(count, false);
+      evaluateDetectedCountForReview(count);
     }
+  }
+
+  /* --------------------------------------------------------------------------
+   * Human Review & Manual Correction Floating Card UI
+   * -------------------------------------------------------------------------- */
+  function closeReviewCard() {
+    if (reviewCardEl && reviewCardEl.parentNode) {
+      reviewCardEl.parentNode.removeChild(reviewCardEl);
+    }
+    reviewCardEl = null;
+  }
+
+  function createCardShell(titleText) {
+    closeReviewCard();
+    const mountRoot = document.body || document.documentElement;
+    if (!mountRoot) return null;
+
+    const card = document.createElement("div");
+    card.id = "ray-rednote-review-card";
+    card.style.cssText = [
+      "position:fixed",
+      "right:16px",
+      "bottom:56px",
+      "z-index:2147483647",
+      "width:328px",
+      "padding:14px 16px",
+      "border-radius:14px",
+      "background:#FFFFFF",
+      "color:#182022",
+      "border:1px solid rgba(0,78,81,0.22)",
+      "box-shadow:0 14px 36px rgba(0,0,0,0.18)",
+      "font:400 13px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif"
+    ].join(";");
+
+    const header = document.createElement("div");
+    header.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;";
+
+    const title = document.createElement("strong");
+    title.textContent = titleText;
+    title.style.cssText = "font-size:13.5px;font-weight:600;color:#004E51;";
+
+    const closeX = document.createElement("button");
+    closeX.type = "button";
+    closeX.textContent = "✕";
+    closeX.title = "暂不推送";
+    closeX.style.cssText =
+      "border:none;background:transparent;color:#6B7280;font-size:13px;cursor:pointer;padding:2px 4px;";
+    closeX.addEventListener("click", () => {
+      reviewDismissedForSession = true;
+      closeReviewCard();
+    });
+
+    header.appendChild(title);
+    header.appendChild(closeX);
+    card.appendChild(header);
+    mountRoot.appendChild(card);
+    reviewCardEl = card;
+    return card;
+  }
+
+  function openSingleReviewCard(initialDate, initialCount) {
+    const token = (GM_getValue(STORAGE_KEYS.token, "") || "").trim();
+    if (!token) {
+      openSettingsPrompt();
+      return;
+    }
+
+    const card = createCardShell("📕 Rednote 粉丝数据人工检阅");
+    if (!card) return;
+
+    const metaLine = document.createElement("div");
+    metaLine.style.cssText =
+      "font-size:12px;color:#526066;background:#F4F7F7;padding:7px 10px;border-radius:8px;margin-bottom:10px;";
+    card.appendChild(metaLine);
+
+    const formGrid = document.createElement("div");
+    formGrid.style.cssText = "display:grid;grid-template-columns:112px 1fr;gap:8px;margin-bottom:10px;";
+
+    const dateWrap = document.createElement("div");
+    const dateLabel = document.createElement("label");
+    dateLabel.textContent = "记录日期";
+    dateLabel.style.cssText = "display:block;font-size:11px;color:#526066;margin-bottom:3px;";
+    const dateInput = document.createElement("input");
+    dateInput.type = "text";
+    dateInput.value = initialDate || getTodayStrUTC8();
+    dateInput.placeholder = "YYYY/MM/DD";
+    dateInput.style.cssText =
+      "width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #CBD5D8;border-radius:8px;font-size:13px;color:#182022;background:#fff;";
+    dateWrap.appendChild(dateLabel);
+    dateWrap.appendChild(dateInput);
+
+    const countWrap = document.createElement("div");
+    const countLabel = document.createElement("label");
+    countLabel.textContent = "粉丝数（有误可直接改）";
+    countLabel.style.cssText = "display:block;font-size:11px;color:#526066;margin-bottom:3px;";
+    const countInput = document.createElement("input");
+    countInput.type = "number";
+    countInput.min = "1";
+    countInput.step = "1";
+    countInput.value = initialCount !== null && initialCount !== undefined ? String(initialCount) : "";
+    countInput.placeholder = "输入精确整数";
+    countInput.style.cssText =
+      "width:100%;box-sizing:border-box;padding:6px 8px;border:1.5px solid #004E51;border-radius:8px;font-size:14px;font-weight:600;color:#182022;background:#fff;";
+    countWrap.appendChild(countLabel);
+    countWrap.appendChild(countInput);
+
+    formGrid.appendChild(dateWrap);
+    formGrid.appendChild(countWrap);
+    card.appendChild(formGrid);
+
+    const errLine = document.createElement("div");
+    errLine.style.cssText = "display:none;font-size:11.5px;color:#971B49;margin-bottom:8px;";
+    card.appendChild(errLine);
+
+    function refreshMetaPreview() {
+      const normD = normalizeUserDate(dateInput.value) || getTodayStrUTC8();
+      const curVal = parseExactInt(countInput.value);
+      const refRec = getReferenceRecordBeforeOrAt(normD);
+      const existingOnDate = normD in liveCsvMap ? liveCsvMap[normD] : null;
+
+      let parts = [];
+      if (refRec) {
+        parts.push(`前值 (${refRec.date}): ${refRec.count.toLocaleString()}`);
+        if (curVal !== null) {
+          parts.push(`变化: ${formatSignedDelta(curVal - refRec.count)}`);
+        }
+      } else if (baselineFollowers) {
+        parts.push(`线上最新 (${baselineDate}): ${baselineFollowers.toLocaleString()}`);
+      } else {
+        parts.push(`识别来源: ${detectedVia || "手动输入"}`);
+      }
+      if (existingOnDate !== null) {
+        parts.push(`该日已有记录: ${existingOnDate.toLocaleString()}（推送将覆盖修正）`);
+      }
+      metaLine.textContent = parts.join("  ·  ");
+    }
+
+    dateInput.addEventListener("input", refreshMetaPreview);
+    countInput.addEventListener("input", refreshMetaPreview);
+    refreshMetaPreview();
+
+    const btnRow = document.createElement("div");
+    btnRow.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "暂不推送";
+    cancelBtn.style.cssText =
+      "padding:6px 11px;border-radius:8px;border:1px solid #CBD5D8;background:#fff;color:#4B5563;font-size:12px;cursor:pointer;";
+    cancelBtn.addEventListener("click", () => {
+      reviewDismissedForSession = true;
+      closeReviewCard();
+    });
+
+    const approveBtn = document.createElement("button");
+    approveBtn.type = "button";
+    approveBtn.textContent = "✓ 确认无误，推送更新";
+    approveBtn.style.cssText =
+      "padding:6px 13px;border-radius:8px;border:none;background:#004E51;color:#fff;font-size:12px;font-weight:600;cursor:pointer;";
+
+    function submitApproval() {
+      const normD = normalizeUserDate(dateInput.value);
+      if (!normD) {
+        errLine.style.display = "block";
+        errLine.textContent = "日期格式不正确，请使用 YYYY/MM/DD（例如 2026/12/19）。";
+        return;
+      }
+      const finalCount = parseExactInt(countInput.value);
+      if (!isValidFollowerCount(finalCount, true)) {
+        errLine.style.display = "block";
+        errLine.textContent = "请输入有效的正整数粉丝数。";
+        return;
+      }
+      const wasEdited = finalCount !== initialCount || normD !== initialDate;
+      pushApprovedSingleRecord(normD, finalCount, wasEdited);
+    }
+
+    approveBtn.addEventListener("click", submitApproval);
+    countInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitApproval();
+      }
+    });
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(approveBtn);
+    card.appendChild(btnRow);
+  }
+
+  function openBatchReviewCard() {
+    const missing = getMissingHistoryEntries();
+    if (!missing.length) {
+      window.alert("当前捕获到的日期在线上 CSV 中已全部存在，无需补齐。");
+      return;
+    }
+
+    const card = createCardShell(`📕 检阅并补齐历史记录（${missing.length} 天）`);
+    if (!card) return;
+    card.style.width = "350px";
+
+    const tip = document.createElement("div");
+    tip.textContent = "每行格式为 YYYY/MM/DD, 粉丝数。可自由修改、增删任意行，确认无误后推送：";
+    tip.style.cssText = "font-size:12px;color:#526066;margin-bottom:8px;";
+    card.appendChild(tip);
+
+    const textarea = document.createElement("textarea");
+    textarea.rows = Math.min(10, Math.max(4, missing.length));
+    textarea.value = missing.map((x) => `${x.date}, ${x.count}`).join("\n");
+    textarea.style.cssText =
+      "width:100%;box-sizing:border-box;padding:8px;border:1px solid #CBD5D8;border-radius:8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#182022;background:#fff;margin-bottom:8px;resize:vertical;";
+    card.appendChild(textarea);
+
+    const errLine = document.createElement("div");
+    errLine.style.cssText = "display:none;font-size:11.5px;color:#971B49;margin-bottom:8px;";
+    card.appendChild(errLine);
+
+    const btnRow = document.createElement("div");
+    btnRow.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "取消";
+    cancelBtn.style.cssText =
+      "padding:6px 11px;border-radius:8px;border:1px solid #CBD5D8;background:#fff;color:#4B5563;font-size:12px;cursor:pointer;";
+    cancelBtn.addEventListener("click", closeReviewCard);
+
+    const approveBtn = document.createElement("button");
+    approveBtn.type = "button";
+    approveBtn.textContent = "✓ 确认并批量推送";
+    approveBtn.style.cssText =
+      "padding:6px 13px;border-radius:8px;border:none;background:#971B49;color:#fff;font-size:12px;font-weight:600;cursor:pointer;";
+    approveBtn.addEventListener("click", () => {
+      const lines = textarea.value
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const parsedEntries = [];
+      for (const line of lines) {
+        const parts = line.split(/[,:：\s]+/).filter(Boolean);
+        if (parts.length !== 2) {
+          errLine.style.display = "block";
+          errLine.textContent = `无法解析行：「${line}」（应为 YYYY/MM/DD, 数字）`;
+          return;
+        }
+        const dNorm = normalizeUserDate(parts[0]);
+        const cVal = parseExactInt(parts[1]);
+        if (!dNorm || !isValidFollowerCount(cVal, true)) {
+          errLine.style.display = "block";
+          errLine.textContent = `日期或数字不合法：「${line}」`;
+          return;
+        }
+        parsedEntries.push({ date: dNorm, count: cVal });
+      }
+      if (!parsedEntries.length) {
+        errLine.style.display = "block";
+        errLine.textContent = "请至少保留一行有效记录。";
+        return;
+      }
+      pushApprovedBatchRecords(parsedEntries);
+    });
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(approveBtn);
+    card.appendChild(btnRow);
   }
 
   /* --------------------------------------------------------------------------
@@ -788,7 +1047,7 @@
     if (trimmed) {
       GM_setValue(STORAGE_KEYS.token, trimmed);
       if (detectedFollowers !== null) {
-        dispatchToGitHub(detectedFollowers, true);
+        openSingleReviewCard(getTodayStrUTC8(), detectedFollowers);
       } else {
         updatePillUI("📕 Token 已保存 · 等待读取粉丝数…", "#004E51");
         scanInitialStateAndDom();
@@ -824,55 +1083,27 @@
       "box-shadow:0 6px 20px rgba(0,0,0,0.16)",
       "user-select:none",
       "transition:background 0.2s ease,opacity 0.2s ease",
-      "opacity:0.92"
+      "opacity:0.94"
     ].join(";");
 
     statusTextEl = document.createElement("span");
     statusTextEl.style.cursor = "pointer";
-    statusTextEl.title = "点击打开 Token 设置";
+    statusTextEl.title = "点击检阅/矫正数据（无 Token 时打开配置）";
     statusTextEl.textContent = isLoginPage()
-      ? "⚠️ 请先登录小红书创作者中心以恢复自动同步"
+      ? "⚠️ 请先登录小红书创作者中心"
       : "📕 Rednote Sync · 等待读取粉丝数…";
-    statusTextEl.addEventListener("click", openSettingsPrompt);
-
-    const syncBtn = document.createElement("button");
-    syncBtn.type = "button";
-    syncBtn.textContent = "同步";
-    syncBtn.title = "立即推送当前粉丝数到 GitHub";
-    syncBtn.style.cssText = [
-      "border:1px solid rgba(255,255,255,0.45)",
-      "background:rgba(255,255,255,0.12)",
-      "color:#fff",
-      "border-radius:999px",
-      "padding:2px 8px",
-      "font-size:11px",
-      "cursor:pointer"
-    ].join(";");
-    syncBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
+    statusTextEl.addEventListener("click", () => {
       if (!GM_getValue(STORAGE_KEYS.token, "")) {
         openSettingsPrompt();
-        return;
-      }
-      if (detectedFollowers === null) {
-        scanInitialStateAndDom();
-      }
-      if (detectedFollowers !== null) {
-        dispatchToGitHub(detectedFollowers, true);
       } else {
-        const manual = window.prompt("暂未从当前子页面自动识别到粉丝数，可手动输入精确整数立即同步：");
-        const parsed = parseExactInt(manual || "");
-        if (isValidFollowerCount(parsed)) {
-          onFollowersDetected(parsed, "manual-prompt");
-          dispatchToGitHub(parsed, true);
-        }
+        openSingleReviewCard(getTodayStrUTC8(), detectedFollowers);
       }
     });
 
     backfillBtnEl = document.createElement("button");
     backfillBtnEl.type = "button";
-    backfillBtnEl.textContent = "补齐历史";
-    backfillBtnEl.title = "将当前页面捕获到的近 30 天缺失总粉丝数一键补齐到 GitHub";
+    backfillBtnEl.textContent = "检阅补齐";
+    backfillBtnEl.title = "检阅并编辑捕获到的近 30 天缺失记录后再推送";
     backfillBtnEl.style.cssText = [
       "display:none",
       "border:1px solid #fff",
@@ -886,13 +1117,50 @@
     ].join(";");
     backfillBtnEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      dispatchHistoryBackfill();
+      openBatchReviewCard();
+    });
+
+    const reviewBtn = document.createElement("button");
+    reviewBtn.type = "button";
+    reviewBtn.textContent = "检阅/推送";
+    reviewBtn.title = "打开人工检阅与矫正面板（可修改粉丝数或补填指定日期）";
+    reviewBtn.style.cssText = [
+      "border:1px solid rgba(255,255,255,0.45)",
+      "background:rgba(255,255,255,0.12)",
+      "color:#fff",
+      "border-radius:999px",
+      "padding:2px 8px",
+      "font-size:11px",
+      "cursor:pointer"
+    ].join(";");
+    reviewBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!GM_getValue(STORAGE_KEYS.token, "")) {
+        openSettingsPrompt();
+        return;
+      }
+      if (detectedFollowers === null) {
+        scanInitialStateAndDom();
+      }
+      openSingleReviewCard(getTodayStrUTC8(), detectedFollowers);
+    });
+
+    const gearBtn = document.createElement("button");
+    gearBtn.type = "button";
+    gearBtn.textContent = "⚙️";
+    gearBtn.title = "设置 GitHub Token";
+    gearBtn.style.cssText =
+      "border:none;background:transparent;color:rgba(255,255,255,0.85);padding:0 2px;font-size:12px;cursor:pointer;";
+    gearBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openSettingsPrompt();
     });
 
     pillEl.appendChild(statusTextEl);
     if (!isLoginPage()) {
       pillEl.appendChild(backfillBtnEl);
-      pillEl.appendChild(syncBtn);
+      pillEl.appendChild(reviewBtn);
+      pillEl.appendChild(gearBtn);
     }
     mountRoot.appendChild(pillEl);
   }
@@ -909,14 +1177,8 @@
   installPassiveNetworkObserver();
 
   if (typeof GM_registerMenuCommand === "function") {
+    GM_registerMenuCommand("🔍 打开人工检阅与矫正面板", () => openSingleReviewCard(getTodayStrUTC8(), detectedFollowers));
     GM_registerMenuCommand("⚙️ 配置 GitHub Token", openSettingsPrompt);
-    GM_registerMenuCommand("🔄 立即同步当前粉丝数", () => {
-      if (detectedFollowers !== null) {
-        dispatchToGitHub(detectedFollowers, true);
-      } else {
-        scanInitialStateAndDom();
-      }
-    });
   }
 
   function onReady() {
@@ -927,18 +1189,21 @@
     }
     loadBaselineFromCsv().finally(() => {
       scanInitialStateAndDom();
+      if (detectedFollowers !== null) {
+        evaluateDetectedCountForReview(detectedFollowers);
+      }
     });
     let attempts = 0;
     const timer = setInterval(() => {
       attempts += 1;
+      ensurePillUI();
       if (detectedFollowers !== null || attempts > 20) {
         clearInterval(timer);
         if (detectedFollowers === null && !isLoginPage()) {
-          updatePillUI("📕 未识别到粉丝数（请进入创作者中心首页）", "#6B7280");
+          updatePillUI("📕 未自动识别（可点「检阅/推送」手动输入）", "#6B7280");
         }
         return;
       }
-      ensurePillUI();
       scanInitialStateAndDom();
     }, 800);
   }

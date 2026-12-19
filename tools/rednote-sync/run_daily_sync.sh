@@ -38,9 +38,9 @@ if [[ "$FORCE" -eq 0 ]] && command -v curl >/dev/null 2>&1; then
   fi
 fi
 
-echo "[${NOW_LOG}] [SYNC] Opening Creator Center in background for ${TODAY}..."
+echo "[${NOW_LOG}] [SYNC] Opening Creator Center for human review (${TODAY})..."
 if [[ -n "$BROWSER_APP" ]]; then
-  open -g -a "$BROWSER_APP" "$CREATOR_URL"
+  open -a "$BROWSER_APP" "$CREATOR_URL"
 else
-  open -g "$CREATOR_URL"
+  open "$CREATOR_URL"
 fi
