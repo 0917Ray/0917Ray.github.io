@@ -2,7 +2,7 @@
 layout: post
 author_profile: false
 title: "命令行速查"
-description: "tmux、日常终端命令与挂接力任务的简明参考。"
+description: "tmux、日常终端命令、挂接力任务与 Google Colab CLI 远程调卡速查。"
 permalink: /posts/command-line/zh/
 date: 2026-10-28 00:00:00 +0800
 updated: 2026-12-25
@@ -135,3 +135,158 @@ done && CUDA_VISIBLE_DEVICES=0 python train.py
 ```
 
 将 `-i 0` 和 `CUDA_VISIBLE_DEVICES=0` 中的 `0` 替换为目标卡号。若前序脚本在阶段切换（如训练切评测）之间有短暂释放显存的空窗，优先按其主进程 `PID` 接力更稳妥；多人共用服务器时请先与同组同学确认排卡安排。
+
+## Google Colab CLI 远程 GPU 调卡
+
+通过官方 [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli)，无需打开浏览器 Notebook，也无需申请 GCP 虚拟机配额，即可直接从本地电脑或无界面 Linux 服务器终端按需拉起云端 Colab GPU（`T4` / `L4` / `A100` / `H100`）运行实验。远端默认工作目录 `/content` 提供约 200+ GB 可用空间与高速网络带宽，并已预装好 GPU 版 `PyTorch`、`torchvision`、`scipy`、`matplotlib`、`tqdm` 等常用科学计算库。
+
+### 安装与登录认证
+
+建议将 CLI 安装在独立工具环境中，避免污染具体科研项目的 Conda 环境：
+
+```bash
+# 方式 A：使用 uv 独立安装（推荐）
+uv tool install google-colab-cli
+
+# 方式 B：使用独立虚拟环境安装
+python3 -m venv ~/.colab-cli-venv
+~/.colab-cli-venv/bin/pip install -U pip google-colab-cli
+ln -sf ~/.colab-cli-venv/bin/colab ~/.local/bin/colab
+```
+
+根据终端所在机器选择认证方式：
+
+- **本地电脑（有浏览器）**：默认使用 OAuth2，首次执行 `colab whoami` 时按提示在浏览器完成授权，凭据会缓存在系统钥匙串中。
+- **远程 Linux 服务器（无图形界面 SSH）**：使用 Google Cloud SDK 生成包含 `colaboratory` 权限的 ADC 凭据，并在调用时指定 `--auth=adc`：
+
+```bash
+gcloud auth application-default login --no-launch-browser \
+  --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+
+# 写入 ~/.bashrc 后即可直接使用 colab 命令
+echo "alias colab='colab --auth=adc'" >> ~/.bashrc && source ~/.bashrc
+```
+
+使用前先自检账号余额与活跃会话（闲置状态下应显示 `Usage rate: 0.00/hr`、`Active assignments: 0`）：
+
+```bash
+colab whoami             # 查看当前授权账号
+colab usage              # 查看剩余计算单元与每小时实时扣费率
+colab sessions           # 查看名下所有活跃云端会话
+```
+
+### 卡型选择与核心管理命令
+
+- **GPU（`--gpu`）**：`T4`（约 1.3 单元/小时，库存最充足，适合调试与常规评测）、`L4`（约 3~5 单元/小时）、`G4`、`A100`（约 11~15 单元/小时，可加 `--high-mem` 申请高内存机型）、`H100`（约 18+ 单元/小时）。
+- **TPU（`--tpu`）**：`V5E1`、`V6E1`。
+
+热门卡型在高峰期缺货时，`colab new` 默认会指数退避重试 3 次（约等待 70 秒）后才返回 `HTTP 503`。若想在几秒内快速探测某张卡是否有货，可临时关闭自动重试：
+
+```bash
+COLAB_CLI_ASSIGN_RETRIES=0 colab new -s exp1 --gpu L4
+```
+
+若秒报 `503`，直接换用 `--gpu T4` 或 `--gpu A100` 即可。
+
+| 用途 | 命令 |
+| --- | --- |
+| 查看余额与每小时扣费率 | `colab usage` |
+| 查看所有远端活跃会话 | `colab sessions` |
+| 查看会话硬件规格与状态 | `colab status -s exp1` |
+| 创建持久 GPU 会话（建议固定加 `-s` 命名） | `colab new -s exp1 --gpu T4` |
+| 查看远端目录内容 | `colab ls -s exp1 /content` |
+| 上传本地文件到远端 `/content` | `colab upload -s exp1 ./code.tar.gz /content/code.tar.gz` |
+| 从远端下载结果文件回本地 | `colab download -s exp1 /content/results.tar.gz ./results.tar.gz` |
+| 重启远端 Python 内核（保留 `/content` 磁盘文件） | `colab restart-kernel -s exp1` |
+| **停止并释放指定会话（停止扣计算单元）** | **`colab stop -s exp1`** |
+| **一键强制关停名下所有活跃会话** | **`colab stop --all`** |
+
+**扣费提醒**：`colab new` 创建的会话只要未执行 `colab stop`，**即使空闲也会按小时持续消耗计算单元**。每次实验结束拉回结果后，务必执行 `colab stop` 并用 `colab usage` 确认扣费率归零（`Usage rate: 0.00/hr`）。
+
+### 三种常用运行模式
+
+#### 1. 单脚本即开即算即销毁（`colab run`）
+
+适合把单个独立 Python 脚本丢上云端 GPU 跑完直接拿输出。`colab run` 会自动完成**开卡 → 透传参数运行 → 结束或报错后自动销毁释放机器**：
+
+```bash
+# 长时间无打印输出的任务务必加 --timeout 0（默认静默 30 秒会判定空闲超时）
+colab run --gpu T4 --timeout 0 train.py --epochs 20 --lr 1e-4
+```
+
+#### 2. 多文件仓库标准五步流（`colab new` + `colab exec`）
+
+对于包含多个子目录的完整实验仓库，推荐 **“本地只传几 MB 纯代码骨架 → 云端复用预装 PyTorch 并高速拉数据 → 打包拉回 `runs/` → 立即销卡”**：
+
+1. **拉起持久 GPU 会话**
+   ```bash
+   colab new -s exp1 --gpu T4
+   colab status -s exp1
+   ```
+2. **排除本地大体积数据与历史输出，仅打包上传代码骨架**
+   ```bash
+   cd /path/to/project
+   tar -czf /tmp/code.tar.gz \
+     --exclude='.git' \
+     --exclude='__pycache__' \
+     --exclude='data/*' \
+     --exclude='models/*' \
+     --exclude='runs/*' \
+     .
+   colab upload -s exp1 /tmp/code.tar.gz /content/code.tar.gz
+   ```
+3. **在远端解压代码、补装轻量依赖并准备数据**（直接复用云端已有的 CUDA PyTorch，无需重装数 GB 底座）
+   ```bash
+   colab exec -s exp1 --timeout 0 << 'PY'
+   import subprocess
+
+   def sh(cmd: str):
+       print(f"+ {cmd}", flush=True)
+       subprocess.run(cmd, shell=True, check=True)
+
+   sh("mkdir -p /content/project && tar -xzf /content/code.tar.gz -C /content/project")
+   sh("python3 -m pip install -q ftfy regex gdown pyarrow")
+   sh("cd /content/project && python3 -m pip install -q --no-build-isolation --no-deps -e .")
+   sh("cd /content/project && python3 scripts/prepare_data.py")
+   PY
+   ```
+4. **在远端 GPU 上运行实验并打包结果目录**
+   ```bash
+   colab exec -s exp1 --timeout 0 << 'PY'
+   import subprocess
+   subprocess.run(
+       "cd /content/project && "
+       "python3 scripts/run_eval.py --config configs/exp.yaml --devices cuda:0 && "
+       "tar -czf /content/results.tar.gz runs reports",
+       shell=True,
+       check=True,
+   )
+   PY
+   ```
+5. **拉回实验产物并立即关停释放 GPU**
+   ```bash
+   colab download -s exp1 /content/results.tar.gz /tmp/results.tar.gz
+   tar -xzvf /tmp/results.tar.gz -C /path/to/project
+
+   colab stop -s exp1
+   colab usage              # 确认 Usage rate 回到 0.00/hr
+   ```
+
+#### 3. 直连远端交互式终端（`colab ssh`）
+
+需要像登录普通 Linux 服务器一样进入远端 `/content` 交互式调试时，可使用 `colab ssh`。服务端要求本机具备 **`ed25519` 或 `ecdsa` SSH 密钥**（不支持旧版 `id_rsa`）：
+
+```bash
+# 若本机尚无 ed25519 密钥，先生成一次
+[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
+
+colab ssh -s exp1 -- nvidia-smi   # 在远端会话执行单条 Shell 命令
+colab ssh -s exp1                 # 进入远端 /content 交互式 Bash 终端
+```
+
+注意退出 `colab ssh`（`exit`）**仅断开终端连接，不会关停虚拟机**；用完后仍需执行 `colab stop -s exp1`。
+
+### 磁盘生命周期与凭据维护
+
+- **临时磁盘不跨会话保留**：执行 `colab stop` 或单次连续运行达到会话时长上限（通常最长 24 小时）被回收后，远端 `/content` 会被清空。务必在关停前先用 `colab download` 拉回实验结果；若需跨会话复用大体积数据集压缩包，可在交互环境下执行 `colab drivemount -s exp1` 将 Google Drive 挂载至 `/content/drive`。
+- **刷新过期凭据**：无界面服务器上若后续遇到 `401` / `403` 授权过期报错，重新执行一次上方的 `gcloud auth application-default login --no-launch-browser --scopes=...` 即可刷新 ADC 凭据。
