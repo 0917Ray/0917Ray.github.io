@@ -2,10 +2,10 @@
 layout: post
 author_profile: false
 title: "命令行速查"
-description: "tmux 与日常终端命令的简明参考。"
+description: "tmux、日常终端命令与挂接力任务的简明参考。"
 permalink: /posts/command-line/zh/
 date: 2026-10-28 00:00:00 +0800
-updated: 2026-12-19
+updated: 2026-12-25
 tags: [Tools]
 lang: zh-CN
 translation_key: command-line
@@ -89,3 +89,49 @@ kill -9 PID              # 仅在普通 kill 无效时强制终止
 在 `top` 中使用大写 `P` 或 `M`（Shift+p / Shift+m）。在 `htop` 中用方向键选择进程，按 `F9` 打开发送信号菜单。`htop` 可能需要额外安装。
 
 使用 `kill` 前先核对 PID 和对应命令。强制终止会跳过程序的清理步骤。
+
+## 挂接力任务
+
+让下一个实验在前一个任务结束或 GPU 空出后自动接续启动。以下命令均应在 **`tmux` 会话中**执行（先 `cd` 到项目目录并激活所需 Conda 环境），启动等待后再按 `Ctrl+b`、`d` 放到后台；若在普通 SSH 窗口中挂起等待，断开连接后等待本身也会被终止。
+
+### 启动前串联多个任务
+
+任务尚未开始时，直接在一条命令或脚本中排好执行顺序：
+
+```bash
+python train.py && python eval.py        # 仅在前一个任务成功（退出码 0）时继续
+python exp1.py; python exp2.py           # 无论前一个成功或报错，跑完都继续下一个
+bash run_queue.sh > queue.log 2>&1       # 批量执行队列脚本并保存完整日志
+```
+
+有前后依赖（如先训练后评测）用 `&&`；多组互不依赖的消融或随机种子实验用 `;`，避免某一组报错中断整晚队列。若使用 `.sh` 队列脚本，运行期间不要直接修改正在执行的脚本文件（Bash 按字节偏移逐行读取，中途改写容易导致后续命令错位）。
+
+### 等已运行的任务（指定 PID）结束后接力
+
+当第一个任务已经在运行、启动时忘了加 `&&` 时，可在 `tmux` 的新窗口或新窗格中监听它的 `PID`，等其退出后立即启动下一个任务：
+
+```bash
+# Linux 推荐（GNU tail）：阻塞等待任意 PID 退出后立即接力
+tail --pid=PID -f /dev/null && python train_next.py
+
+# 通用轮询（Linux / macOS 均可用）：每 30 秒检查一次 PID 是否仍在运行
+while ps -p PID >/dev/null 2>&1; do sleep 30; done && python train_next.py
+```
+
+先用 `nvidia-smi`、`pgrep -af` 或 `ps -ww -fp PID` 核对目标 `PID`。Shell 内置的 `wait PID` 只能等待**当前终端自己启动**的后台子进程；跨 `tmux` 窗格、跨 SSH 会话或等待其他进程释放资源时，应使用上面两种方式。注意这两种方式只检测 `PID` **已退出**（不区分正常完成还是报错崩溃）；若下一阶段依赖上一阶段产出的权重文件，可加上文件存在性检查：
+
+```bash
+tail --pid=PID -f /dev/null && [ -f outputs/final.pt ] && python eval.py
+```
+
+### 等指定 GPU 显存空闲后接力
+
+如果前序任务包含多个子进程，或只想等某张显卡（如 `0` 号卡）已用显存降到阈值（如 `1000` MiB）以下再自动启动：
+
+```bash
+while [ "$(nvidia-smi -i 0 --query-gpu=memory.used --format=csv,noheader,nounits || echo 999999)" -gt 1000 ]; do
+  sleep 60
+done && CUDA_VISIBLE_DEVICES=0 python train.py
+```
+
+将 `-i 0` 和 `CUDA_VISIBLE_DEVICES=0` 中的 `0` 替换为目标卡号。若前序脚本在阶段切换（如训练切评测）之间有短暂释放显存的空窗，优先按其主进程 `PID` 接力更稳妥；多人共用服务器时请先与同组同学确认排卡安排。
